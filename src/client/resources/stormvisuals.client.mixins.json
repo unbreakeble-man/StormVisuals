@@ -1,0 +1,35 @@
+{
+	"required": true,
+	"package": "dev.stormvisuals.client.mixin",
+	"compatibilityLevel": "JAVA_25",
+	"client": [
+		"BossHealthOverlayAccessor",
+		"BossHealthOverlayMixin",
+		"ChatScreenMixin",
+		"ClientCommonPacketListenerMixin",
+		"ClientPacketListenerMixin",
+		"EntityHitboxDebugRendererMixin",
+		"FluidFogMixin",
+		"FramerateLimitTrackerMixin",
+		"GameRendererMixin",
+		"GuiGraphicsExtractorMixin",
+		"GuiRendererMixin",
+		"GuiScreenRedirectMixin",
+		"HudCrosshairMixin",
+		"LightEngineMixin",
+		"LightmapMixin",
+		"LoadingOverlayMixin",
+		"MinecraftFpsMixin",
+		"MinecraftUserAccessor",
+		"MobEffectFogMixin",
+		"ModelBlockRendererMixin",
+		"OverlayTextureMixin",
+		"ParticleEngineMixin",
+		"RenderTargetAccessor",
+		"ScreenEffectRendererMixin",
+		"TrueTypeFontGuardMixin"
+	],
+	"injectors": {
+		"defaultRequire": 1
+	}
+}

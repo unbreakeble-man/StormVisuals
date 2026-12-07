@@ -1,6 +1,15 @@
 .gradle/
+.lwjgl/
 build/
 run/
 .idea/
 *.iml
+.vscode/
 out/
+logs/
+tools/
+AGENTS.md
+run-client.bat
+hotswap.bat
+hotswap-watch.bat
+media-monitor.bat

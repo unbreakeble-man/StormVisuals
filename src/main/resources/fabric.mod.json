@@ -1,18 +1,30 @@
 {
-  "schemaVersion": 1,
-  "id": "stormvisuals",
-  "version": "${version}",
-  "name": "StormVisuals",
-  "description": "Useful client-side visuals for Minecraft servers.",
-  "environment": "client",
-  "mixins": ["stormvisuals.mixins.json"],
-  "entrypoints": {
-    "client": ["dev.stormvisuals.StormVisualsClient"]
-  },
-  "depends": {
-    "fabricloader": ">=0.19.5",
-    "minecraft": "~1.21.11",
-    "java": ">=21",
-    "fabric-api": "*"
-  }
+	"schemaVersion": 1,
+	"id": "stormvisuals",
+	"version": "${version}",
+	"name": "StormVisuals",
+	"description": "Custom GLSL SDF shader rendering engine and interactive shapes showcase for Minecraft 26.2 Fabric.",
+	"authors": [
+		"StormVisuals"
+	],
+	"license": "MIT",
+	"environment": "client",
+	"accessWidener": "stormvisuals.accesswidener",
+	"entrypoints": {
+		"client": [
+			"dev.stormvisuals.client.StormVisualsClient"
+		]
+	},
+	"mixins": [
+		{
+			"config": "stormvisuals.client.mixins.json",
+			"environment": "client"
+		}
+	],
+	"depends": {
+		"fabricloader": ">=0.20.1",
+		"minecraft": "~26.2",
+		"java": ">=25",
+		"fabric-api": "*"
+	}
 }

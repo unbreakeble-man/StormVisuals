@@ -1,0 +1,6 @@
+{
+	"key.category.stormvisuals.category": "StormVisuals",
+	"key.stormvisuals.open_clickgui": "Open ClickGUI",
+	"key.stormvisuals.open_showcase": "Open GLSL Rect Studio",
+	"key.stormvisuals.hot_reload": "HotSwap Reload All (Shaders / Design / Icons)"
+}
