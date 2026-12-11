@@ -1,0 +1,72 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="356" viewBox="0 0 1280 356" role="img" aria-labelledby="title">
+  <title id="title">StormVisuals — Minecraft 26.2 · Fabric · Client-side</title>
+  <defs>
+    <linearGradient id="bg" x2="1" y2=".3">
+      <stop stop-color="#070b15"/><stop offset=".45" stop-color="#0a122a"/><stop offset="1" stop-color="#0a245e"/>
+    </linearGradient>
+    <radialGradient id="aura">
+      <stop stop-color="#458aff"/><stop offset=".45" stop-color="#154ce5" stop-opacity=".8"/><stop offset="1" stop-color="#0a278a" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="bolt" x2=".4" y2="1">
+      <stop stop-color="#ffffff"/><stop offset=".48" stop-color="#effaff"/><stop offset="1" stop-color="#88caff"/>
+    </linearGradient>
+    <linearGradient id="wave">
+      <stop stop-color="#264ba9" stop-opacity="0"/><stop offset=".45" stop-color="#3d83ff"/><stop offset=".75" stop-color="#9feaff"/><stop offset="1" stop-color="#416ef8"/>
+    </linearGradient>
+    <clipPath id="edge"><rect width="1280" height="356" rx="26"/></clipPath>
+  </defs>
+  <g clip-path="url(#edge)">
+    <rect width="1280" height="356" fill="url(#bg)"/>
+    <ellipse cx="978" cy="171" rx="496" ry="350" fill="url(#aura)"/>
+    <g fill="none" stroke="url(#wave)" stroke-width="1.4">
+      <path opacity="0.17" d="M370 406 C675 476 679 38 936 182 S1210 20 1370 -72"/>
+      <path opacity="0.19" d="M370 404 C675 468 679 45 936 184 S1210 31 1370 -69"/>
+      <path opacity="0.20" d="M370 402 C675 460 679 52 936 186 S1210 42 1370 -66"/>
+      <path opacity="0.22" d="M370 400 C675 452 679 59 936 188 S1210 53 1370 -63"/>
+      <path opacity="0.24" d="M370 398 C675 444 679 66 936 190 S1210 64 1370 -60"/>
+      <path opacity="0.26" d="M370 396 C675 436 679 73 936 192 S1210 75 1370 -57"/>
+      <path opacity="0.27" d="M370 394 C675 428 679 80 936 194 S1210 86 1370 -54"/>
+      <path opacity="0.29" d="M370 392 C675 420 679 87 936 196 S1210 97 1370 -51"/>
+      <path opacity="0.31" d="M370 390 C675 412 679 94 936 198 S1210 108 1370 -48"/>
+      <path opacity="0.32" d="M370 388 C675 404 679 101 936 200 S1210 119 1370 -45"/>
+      <path opacity="0.34" d="M370 386 C675 396 679 108 936 202 S1210 130 1370 -42"/>
+      <path opacity="0.36" d="M370 384 C675 388 679 115 936 204 S1210 141 1370 -39"/>
+      <path opacity="0.37" d="M370 382 C675 380 679 122 936 206 S1210 152 1370 -36"/>
+      <path opacity="0.39" d="M370 380 C675 372 679 129 936 208 S1210 163 1370 -33"/>
+      <path opacity="0.41" d="M370 378 C675 364 679 136 936 210 S1210 174 1370 -30"/>
+      <path opacity="0.43" d="M370 376 C675 356 679 143 936 212 S1210 185 1370 -27"/>
+      <path opacity="0.44" d="M370 374 C675 348 679 150 936 214 S1210 196 1370 -24"/>
+      <path opacity="0.46" d="M370 372 C675 340 679 157 936 216 S1210 207 1370 -21"/>
+      <path opacity="0.48" d="M370 370 C675 332 679 164 936 218 S1210 218 1370 -18"/>
+      <path opacity="0.49" d="M370 368 C675 324 679 171 936 220 S1210 229 1370 -15"/>
+      <path opacity="0.51" d="M370 366 C675 316 679 178 936 222 S1210 240 1370 -12"/>
+      <path opacity="0.53" d="M370 364 C675 308 679 185 936 224 S1210 251 1370 -9"/>
+      <path opacity="0.54" d="M370 362 C675 300 679 192 936 226 S1210 262 1370 -6"/>
+      <path opacity="0.56" d="M370 360 C675 292 679 199 936 228 S1210 273 1370 -3"/>
+      <path opacity="0.58" d="M370 358 C675 284 679 206 936 230 S1210 284 1370 0"/>
+      <path opacity="0.60" d="M370 356 C675 276 679 213 936 232 S1210 295 1370 3"/>
+      <path opacity="0.61" d="M370 354 C675 268 679 220 936 234 S1210 306 1370 6"/>
+      <path opacity="0.63" d="M370 352 C675 260 679 227 936 236 S1210 317 1370 9"/>
+      <path opacity="0.65" d="M370 350 C675 252 679 234 936 238 S1210 328 1370 12"/>
+      <path opacity="0.66" d="M370 348 C675 244 679 241 936 240 S1210 339 1370 15"/>
+      <path opacity="0.68" d="M370 346 C675 236 679 248 936 242 S1210 350 1370 18"/>
+      <path opacity="0.70" d="M370 344 C675 228 679 255 936 244 S1210 361 1370 21"/>
+      <path opacity="0.71" d="M370 342 C675 220 679 262 936 246 S1210 372 1370 24"/>
+      <path opacity="0.73" d="M370 340 C675 212 679 269 936 248 S1210 383 1370 27"/>
+    </g>
+    <g transform="translate(978 178)" fill="none" stroke="#b6ddff">
+      <circle r="147" opacity=".21"/><circle r="173" opacity=".38" stroke-dasharray="1 9"/>
+      <circle r="120" fill="#071d69" fill-opacity=".52" stroke-opacity=".37"/>
+      <path d="M-147 -7v14M147 -7v14M-7 -147h14M-7 147h14" stroke-width="2"/>
+      <path d="M-50 10 19 -75Q23 -80 30 -80H44L17 -14H50Q60 -14 54 -5L-18 76Q-22 80 -29 80H-43L-16 14H-47Q-54 14 -50 10Z" fill="url(#bolt)" stroke="none"/>
+    </g>
+    <g font-family="Arial, Helvetica, sans-serif">
+      <g fill="#8ab8ff" font-size="17" font-weight="bold" letter-spacing="3">
+        <path stroke="#6fa6ff" stroke-width="3" d="M72 84h39"/>
+        <text x="127" y="90">MINECRAFT 26.2</text>
+      </g>
+      <text x="66" y="204" font-size="106" letter-spacing="-5" font-weight="bold" fill="#f7faff">Storm<tspan fill="#80b3ff">Visuals</tspan></text>
+      <text x="73" y="269" fill="#cad9f5" font-size="25" letter-spacing=".6">Custom HUD &amp; visual effects for Fabric</text>
+    </g>
+  </g>
+</svg>
