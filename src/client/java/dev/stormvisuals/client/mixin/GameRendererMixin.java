@@ -19,6 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 @Mixin(GameRenderer.class)
 public abstract class GameRendererMixin {
 	@Unique private final MotionBlurRenderer stormvisuals$motionBlur = new MotionBlurRenderer();
+	@Unique private boolean stormvisuals$worldPassExecuted = false;
 
 	@Shadow
 	private float spinningEffectTime;
@@ -26,20 +27,37 @@ public abstract class GameRendererMixin {
 	@Shadow
 	private float spinningEffectSpeed;
 
-	@Inject(method = "extract", at = @At("HEAD"))
+	@Inject(method = "extract", at = @At("HEAD"), require = 0)
 	private void stormvisuals$beginGuiFrame(CallbackInfo ci) {
 		// A frame can be extracted even if an optimization mod reuses the previous HUD draw.
 		ShapeDataAtlas.getInstance().resetFrame();
 		GaussianBlurEngine.get().resetFrame();
 	}
 
-	@Inject(method = "renderLevel", at = @At(value = "INVOKE", shift = At.Shift.AFTER, target =
-		"Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V"))
-	private void stormvisuals$blurWorld(CallbackInfo ci) {
-		this.stormvisuals$motionBlur.render((GameRenderer) (Object) this);
+	@Inject(method = "renderLevel", at = @At("HEAD"), require = 0)
+	private void stormvisuals$beginWorldPass(CallbackInfo ci) {
+		this.stormvisuals$worldPassExecuted = false;
 	}
 
-	@Inject(method = {"resetData", "close"}, at = @At("HEAD"))
+	@Inject(method = "renderLevel", at = @At(value = "INVOKE", shift = At.Shift.AFTER, target =
+		"Lnet/minecraft/client/renderer/LevelRenderer;render(Lcom/mojang/blaze3d/resource/GraphicsResourceAllocator;Lnet/minecraft/client/DeltaTracker;ZLnet/minecraft/client/renderer/state/level/CameraRenderState;Lorg/joml/Matrix4fc;Lcom/mojang/blaze3d/buffers/GpuBufferSlice;Lorg/joml/Vector4f;Z)V"), require = 0)
+	private void stormvisuals$blurWorld(CallbackInfo ci) {
+		if (!this.stormvisuals$worldPassExecuted) {
+			this.stormvisuals$worldPassExecuted = true;
+			this.stormvisuals$motionBlur.render((GameRenderer) (Object) this);
+		}
+	}
+
+	@Inject(method = "renderLevel", at = @At("TAIL"), require = 0)
+	private void stormvisuals$blurWorldFallback(CallbackInfo ci) {
+		// Fallback when a rendering overhaul mod (e.g. VulkanMod/Iris) replaces the vanilla LevelRenderer.render call.
+		if (!this.stormvisuals$worldPassExecuted) {
+			this.stormvisuals$worldPassExecuted = true;
+			this.stormvisuals$motionBlur.render((GameRenderer) (Object) this);
+		}
+	}
+
+	@Inject(method = {"resetData", "close"}, at = @At("HEAD"), require = 0)
 	private void stormvisuals$releaseMotionBlur(CallbackInfo ci) {
 		this.stormvisuals$motionBlur.close();
 	}

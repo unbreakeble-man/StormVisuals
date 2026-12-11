@@ -3,6 +3,7 @@ package dev.stormvisuals.client.alt;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
 import dev.stormvisuals.client.StormVisualsClient;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.mixin.MinecraftUserAccessor;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.User;
@@ -130,14 +131,14 @@ public final class AltManager {
 	 */
 	public synchronized String loginOffline(String rawName, boolean saveAlt) {
 		if (rawName == null) {
-			return "Введите никнейм";
+			return StormLang.t("alt.err.empty");
 		}
 		String name = rawName.trim();
 		if (name.length() < 3 || name.length() > 16) {
-			return "Ник должен быть от 3 до 16 символов";
+			return StormLang.t("alt.err.length");
 		}
 		if (!VALID_NICK.matcher(name).matches()) {
-			return "Разрешены только латиница, цифры и _";
+			return StormLang.t("alt.err.chars");
 		}
 
 		String err = applyUserSession(name);
@@ -204,7 +205,7 @@ public final class AltManager {
 	private String applyUserSession(String name) {
 		Minecraft mc = Minecraft.getInstance();
 		if (mc == null) {
-			return "Клиент ещё не инициализирован";
+			return StormLang.t("alt.err.not_init");
 		}
 		UUID offlineUuid = UUIDUtil.createOfflinePlayerUUID(name);
 		User newUser = new User(name, offlineUuid, "0", Optional.empty(), Optional.empty());
@@ -223,7 +224,7 @@ public final class AltManager {
 			return null;
 		} catch (Throwable t) {
 			StormVisualsClient.LOGGER.error("StormVisuals AltManager failed to switch user", t);
-			return "Ошибка смены сессии — перезапустите клиент один раз";
+			return StormLang.t("alt.err.session");
 		}
 	}
 

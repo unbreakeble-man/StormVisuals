@@ -10,12 +10,14 @@ import dev.stormvisuals.client.gui.StormClickGuiScreen;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.DesignConfig;
 import dev.stormvisuals.client.hotswap.SafeRenderGuard;
+import dev.stormvisuals.client.hud.HudAnimManager;
 import dev.stormvisuals.client.hud.HudDragManager;
 import dev.stormvisuals.client.hud.HudDragManager.HudWidgetId;
 import dev.stormvisuals.client.hud.HudDragManager.WidgetState;
 import dev.stormvisuals.client.hud.HudMetaballConnector;
 import dev.stormvisuals.client.hud.NotificationManager;
 import dev.stormvisuals.client.hud.TpsTracker;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.mixin.BossHealthOverlayAccessor;
 import dev.stormvisuals.client.module.ModuleManager;
 import dev.stormvisuals.client.module.VisualModule;
@@ -123,7 +125,7 @@ public final class StormHudOverlay {
 		if (mc.gui.hud.isHidden() || mc.gui.screen() instanceof StormShowcaseScreen) {
 			return;
 		}
-		if (ShowcaseState.get().hudOverlayEnabled) {
+		if (ShowcaseState.get().hudOverlayEnabled || HudAnimManager.hasAnyActiveWidget()) {
 			float pt = deltaTracker.getGameTimeDeltaPartialTick(true);
 			SafeRenderGuard.run("HUD", () -> renderSafe(graphics, mc, pt));
 		}
@@ -156,42 +158,18 @@ public final class StormHudOverlay {
 		metaball.renderConnections(graphics, drag, theme, tm, d, dt);
 
 		islandRenderedThisFrame = false;
-		if (mm.watermark.isEnabled()) {
-			renderWatermarkIsland(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.bossBarHud().isEnabled()) {
-			renderBossBar(graphics, mc, theme, tm, d, guiW, dt);
-		} else {
-			bossBarAnim = 0f;
-		}
-		if (mm.arrayList.isEnabled()) {
-			renderArrayList(graphics, theme, tm, mm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.keystrokes.isEnabled()) {
-			renderKeystrokes(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.targetHud.isEnabled()) {
-			renderTargetHud(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, time, dt);
-		}
-		if (mm.musicHud().isEnabled()) {
-			dev.stormvisuals.client.media.MusicHudRenderer.render(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.coordsHud().isEnabled()) {
-			renderCoordsHud(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.bpsHud().isEnabled()) {
-			renderBpsHud(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.potionsHud.isEnabled()) {
-			renderPotions(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.cooldownsHud.isEnabled()) {
-			renderCooldowns(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.hotkeysHud.isEnabled()) {
-			renderHotkeys(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
-		}
-		if (mm.customCrosshair != null && mm.customCrosshair.isEnabled() && mc.gui.screen() == null) {
+		renderWatermarkIsland(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
+		renderBossBar(graphics, mc, theme, tm, d, guiW, dt);
+		renderArrayList(graphics, theme, tm, mm, d, drag, guiW, guiH, dt);
+		renderKeystrokes(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
+		renderTargetHud(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, time, dt);
+		dev.stormvisuals.client.media.MusicHudRenderer.render(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
+		renderCoordsHud(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
+		renderBpsHud(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
+		renderPotions(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
+		renderCooldowns(graphics, mc, theme, tm, d, drag, guiW, guiH, dt);
+		renderHotkeys(graphics, mc, theme, tm, mm, d, drag, guiW, guiH, dt);
+		if (ShowcaseState.get().hudOverlayEnabled && mm.customCrosshair != null && mm.customCrosshair.isEnabled() && mc.gui.screen() == null) {
 			renderCrosshair(graphics, mc, mm, dt);
 		}
 		NotificationManager.get().render(graphics, theme, tm, mm, d, drag, guiW, guiH, dt, mc.gui.screen() instanceof ChatScreen);
@@ -223,25 +201,29 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
-		if (mc.player == null) return;
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && ModuleManager.get().coordsHud().isEnabled() && mc.player != null;
+		float anim = HudAnimManager.stepWidget("COORDS_HUD", enabled, dt);
+		if (anim <= 0.015f) return;
 		if (rollCoordX == null) rollCoordX = new RollingNumberText(6.2f);
 		if (rollCoordY == null) rollCoordY = new RollingNumberText(6.2f);
 		if (rollCoordZ == null) rollCoordZ = new RollingNumberText(6.2f);
 
-		int bx = (int) Math.floor(mc.player.getX());
-		int by = (int) Math.floor(mc.player.getY());
-		int bz = (int) Math.floor(mc.player.getZ());
-		if (bx != lastCoordX) {
-			lastCoordX = bx;
-			cachedCoordXStr = Integer.toString(bx);
-		}
-		if (by != lastCoordY) {
-			lastCoordY = by;
-			cachedCoordYStr = Integer.toString(by);
-		}
-		if (bz != lastCoordZ) {
-			lastCoordZ = bz;
-			cachedCoordZStr = Integer.toString(bz);
+		if (mc.player != null) {
+			int bx = (int) Math.floor(mc.player.getX());
+			int by = (int) Math.floor(mc.player.getY());
+			int bz = (int) Math.floor(mc.player.getZ());
+			if (bx != lastCoordX) {
+				lastCoordX = bx;
+				cachedCoordXStr = Integer.toString(bx);
+			}
+			if (by != lastCoordY) {
+				lastCoordY = by;
+				cachedCoordYStr = Integer.toString(by);
+			}
+			if (bz != lastCoordZ) {
+				lastCoordZ = bz;
+				cachedCoordZStr = Integer.toString(bz);
+			}
 		}
 		rollCoordX.update(cachedCoordXStr, dt);
 		rollCoordY.update(cachedCoordYStr, dt);
@@ -275,62 +257,76 @@ public final class StormHudOverlay {
 			10f, Math.max(10f, guiH - h - 66f),
 			coordsWidthAnim, h, guiW, guiH, dt
 		);
+		float alpha = Math.clamp(anim, 0f, 1f);
 		float highlight = Math.max(st.hoverAnim * 0.55f, st.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
-		drawPillBackground(graphics, tm, bg, st.renderX, st.renderY, coordsWidthAnim, h, highlight);
+		Color4 surface = Color4.lerp(bg, Color4.WHITE.withAlpha(bg.a()), highlight * 0.05f);
 
-		float cx = st.renderX + padL;
-		float midY = st.renderY + h * 0.5f;
-		IconManager.get().of("waypoints").draw(graphics, cx, midY - iconSize * 0.5f, iconSize, iconSize, theme.primary().toArgb());
-		cx += iconSize + iconGap;
+		boolean scaled = HudAnimManager.pushScale(graphics, st.renderX + coordsWidthAnim * 0.5f, st.renderY + h * 0.5f, alpha, 0.90f);
+		try {
+			drawHudSurface(graphics, tm, st.renderX, st.renderY, coordsWidthAnim, h, 7f, 7f, 7f, 7f, surface, alpha);
 
-		float labelY = midY - MsdfFonts.SEMIBOLD.capHeight(labelSize) * 0.5f;
-		float valY = midY - MsdfFonts.MEDIUM.capHeight(valSize) * 0.5f;
+			float cx = st.renderX + padL;
+			float midY = st.renderY + h * 0.5f;
+			IconManager.get().of("waypoints").draw(graphics, cx, midY - iconSize * 0.5f, iconSize, iconSize, theme.primary().mulAlpha(alpha).toArgb());
+			cx += iconSize + iconGap;
 
-		MsdfFonts.SEMIBOLD.draw(graphics, "X:", cx, labelY, labelSize, 0xFFFFFFFF);
-		cx += lxW + kvGap;
-		rollCoordX.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, 0xFFCCD5E2);
-		cx += vxW + axisGap;
+			float labelY = midY - MsdfFonts.SEMIBOLD.capHeight(labelSize) * 0.5f;
+			float valY = midY - MsdfFonts.MEDIUM.capHeight(valSize) * 0.5f;
+			int labelCol = HudAnimManager.withAlpha(0xFFFFFFFF, alpha);
+			int valCol = HudAnimManager.withAlpha(0xFFCCD5E2, alpha);
 
-		MsdfFonts.SEMIBOLD.draw(graphics, "Y:", cx, labelY, labelSize, 0xFFFFFFFF);
-		cx += lyW + kvGap;
-		rollCoordY.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, 0xFFCCD5E2);
-		cx += vyW + axisGap;
+			MsdfFonts.SEMIBOLD.draw(graphics, "X:", cx, labelY, labelSize, labelCol);
+			cx += lxW + kvGap;
+			rollCoordX.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, valCol);
+			cx += vxW + axisGap;
 
-		MsdfFonts.SEMIBOLD.draw(graphics, "Z:", cx, labelY, labelSize, 0xFFFFFFFF);
-		cx += lzW + kvGap;
-		rollCoordZ.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, 0xFFCCD5E2);
+			MsdfFonts.SEMIBOLD.draw(graphics, "Y:", cx, labelY, labelSize, labelCol);
+			cx += lyW + kvGap;
+			rollCoordY.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, valCol);
+			cx += vyW + axisGap;
+
+			MsdfFonts.SEMIBOLD.draw(graphics, "Z:", cx, labelY, labelSize, labelCol);
+			cx += lzW + kvGap;
+			rollCoordZ.draw(graphics, MsdfFonts.MEDIUM, cx, valY, valSize, valCol);
+		} finally {
+			HudAnimManager.popScale(graphics, scaled);
+		}
 	}
 
 	private static void renderBpsHud(
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
-		if (mc.player == null) return;
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && ModuleManager.get().bpsHud().isEnabled() && mc.player != null;
+		float anim = HudAnimManager.stepWidget("BPS_HUD", enabled, dt);
+		if (anim <= 0.015f) return;
 
-		double px = mc.player.getX();
-		double pz = mc.player.getZ();
-		float rawBps = 0f;
-		if (!Double.isNaN(lastBpsPosX) && !Double.isNaN(lastBpsPosZ) && dt > 0.0004f) {
-			double dx = px - lastBpsPosX;
-			double dz = pz - lastBpsPosZ;
-			double dist = Math.hypot(dx, dz);
-			// Ignore teleports / dimension jumps
-			if (dist < 15.0) {
-				rawBps = (float) (dist / dt);
+		if (mc.player != null) {
+			double px = mc.player.getX();
+			double pz = mc.player.getZ();
+			float rawBps = 0f;
+			if (!Double.isNaN(lastBpsPosX) && !Double.isNaN(lastBpsPosZ) && dt > 0.0004f) {
+				double dx = px - lastBpsPosX;
+				double dz = pz - lastBpsPosZ;
+				double dist = Math.hypot(dx, dz);
+				// Ignore teleports / dimension jumps
+				if (dist < 15.0) {
+					rawBps = (float) (dist / dt);
+				}
 			}
-		}
-		lastBpsPosX = px;
-		lastBpsPosZ = pz;
+			lastBpsPosX = px;
+			lastBpsPosZ = pz;
 
-		bpsSmoothed = AnimUtil.damp(bpsSmoothed, rawBps, 10f, dt);
-		if (bpsSmoothed < 0.01f) bpsSmoothed = 0f;
-		int hundredths = Math.round(bpsSmoothed * 100f);
-		if (hundredths != lastBpsHundredths) {
-			lastBpsHundredths = hundredths;
-			int whole = hundredths / 100;
-			int frac = hundredths % 100;
-			cachedBpsNumStr = whole + (frac < 10 ? ".0" : ".") + frac + " b/s";
+			bpsSmoothed = AnimUtil.damp(bpsSmoothed, rawBps, 10f, dt);
+			if (bpsSmoothed < 0.01f) bpsSmoothed = 0f;
+			int hundredths = Math.round(bpsSmoothed * 100f);
+			if (hundredths != lastBpsHundredths) {
+				lastBpsHundredths = hundredths;
+				int whole = hundredths / 100;
+				int frac = hundredths % 100;
+				cachedBpsNumStr = whole + (frac < 10 ? ".0" : ".") + frac;
+			}
 		}
 
 		float labelSize = 7.2f;
@@ -341,8 +337,11 @@ public final class StormHudOverlay {
 		float iconGap = 5.0f;
 		float labelGap = 6.0f;
 
+		String bpsDisplay = cachedBpsNumStr.endsWith("b/s")
+			? cachedBpsNumStr.substring(0, cachedBpsNumStr.length() - 3).trim() + StormLang.t("hud.bps_unit")
+			: cachedBpsNumStr + StormLang.t("hud.bps_unit");
 		float labelW = MsdfFonts.SEMIBOLD.width("BPS", labelSize);
-		float valW = MsdfFonts.MEDIUM.width(cachedBpsNumStr, valSize);
+		float valW = MsdfFonts.MEDIUM.width(bpsDisplay, valSize);
 		float desiredW = Math.max(72f, padL + iconSize + iconGap + labelW + labelGap + valW + padR);
 		bpsWidthAnim = AnimUtil.damp(bpsWidthAnim, desiredW, 14f, dt);
 
@@ -352,20 +351,28 @@ public final class StormHudOverlay {
 			10f, Math.max(10f, guiH - h - 86f),
 			bpsWidthAnim, h, guiW, guiH, dt
 		);
+		float alpha = Math.clamp(anim, 0f, 1f);
 		float highlight = Math.max(st.hoverAnim * 0.55f, st.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
-		drawPillBackground(graphics, tm, bg, st.renderX, st.renderY, bpsWidthAnim, h, highlight);
+		Color4 surface = Color4.lerp(bg, Color4.WHITE.withAlpha(bg.a()), highlight * 0.05f);
 
-		float cx = st.renderX + padL;
-		float midY = st.renderY + h * 0.5f;
-		IconManager.get().of("fps").draw(graphics, cx, midY - iconSize * 0.5f, iconSize, iconSize, theme.primary().toArgb());
-		cx += iconSize + iconGap;
+		boolean scaled = HudAnimManager.pushScale(graphics, st.renderX + bpsWidthAnim * 0.5f, st.renderY + h * 0.5f, alpha, 0.90f);
+		try {
+			drawHudSurface(graphics, tm, st.renderX, st.renderY, bpsWidthAnim, h, 7f, 7f, 7f, 7f, surface, alpha);
 
-		float labelY = midY - MsdfFonts.SEMIBOLD.capHeight(labelSize) * 0.5f;
-		float valY = midY - MsdfFonts.MEDIUM.capHeight(valSize) * 0.5f;
+			float cx = st.renderX + padL;
+			float midY = st.renderY + h * 0.5f;
+			IconManager.get().of("fps").draw(graphics, cx, midY - iconSize * 0.5f, iconSize, iconSize, theme.primary().mulAlpha(alpha).toArgb());
+			cx += iconSize + iconGap;
 
-		MsdfFonts.SEMIBOLD.draw(graphics, "BPS", cx, labelY, labelSize, 0xFFFFFFFF);
-		MsdfFonts.MEDIUM.draw(graphics, cachedBpsNumStr, st.renderX + bpsWidthAnim - padR - valW, valY, valSize, 0xFFCCD5E2);
+			float labelY = midY - MsdfFonts.SEMIBOLD.capHeight(labelSize) * 0.5f;
+			float valY = midY - MsdfFonts.MEDIUM.capHeight(valSize) * 0.5f;
+
+			MsdfFonts.SEMIBOLD.draw(graphics, "BPS", cx, labelY, labelSize, HudAnimManager.withAlpha(0xFFFFFFFF, alpha));
+			MsdfFonts.MEDIUM.draw(graphics, bpsDisplay, st.renderX + bpsWidthAnim - padR - valW, valY, valSize, HudAnimManager.withAlpha(0xFFCCD5E2, alpha));
+		} finally {
+			HudAnimManager.popScale(graphics, scaled);
+		}
 	}
 
 	private static void drawHudSurface(
@@ -393,6 +400,11 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean wmEnabled = ShowcaseState.get().hudOverlayEnabled && mm.watermark.isEnabled();
+		float anim = HudAnimManager.stepWidget("WATERMARK", wmEnabled, dt);
+		if (anim <= 0.015f) {
+			return;
+		}
 		if (rollWmFps == null) rollWmFps = new RollingNumberText(6.2f);
 		if (rollWmPing == null) rollWmPing = new RollingNumberText(6.2f);
 		if (rollWmTps == null) rollWmTps = new RollingNumberText(6.2f);
@@ -416,7 +428,7 @@ public final class StormHudOverlay {
 		}
 		if (mm.watermarkTime.get()) {
 			rollWmTime.update(LocalTime.now().format(TIME_FMT), dt);
-			items.add(new IslandItem(Icons.CLOCK, "Time ", rollWmTime, "", unifiedIcon, textCol, false));
+			items.add(new IslandItem(Icons.CLOCK, StormLang.t("hud.wm_time"), rollWmTime, "", unifiedIcon, textCol, false));
 		}
 		if (mm.watermarkIp.get()) {
 			items.add(new IslandItem(Icons.SERVER, "IP " + getServerIp(mc), null, "", unifiedIcon, textCol, false));
@@ -455,54 +467,63 @@ public final class StormHudOverlay {
 		float defaultY = -1.5f;
 
 		WidgetState st = drag.updateWidget(HudWidgetId.WATERMARK, defaultX, defaultY, w, h, guiW, guiH, dt);
+		float ease = AnimUtil.easeOutCubic(anim);
+		float alpha = Math.clamp(anim * 1.15f, 0f, 1f);
 		float x = st.renderX;
-		float y = st.renderY;
+		boolean topDocked = st.topDockAnim > 0.5f;
+		float y = topDocked ? (st.renderY - (1f - ease) * (h + 4f)) : st.renderY;
 
 		lastIslandX = x;
 		lastIslandY = y;
 		lastIslandW = w;
 		lastIslandH = h;
-		islandRenderedThisFrame = true;
+		islandRenderedThisFrame = alpha > 0.05f;
 
 		float bottomR = d.islandBottomRadius;
 		float topR = bottomR * (1.0f - st.topDockAnim);
 
-		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.92f);
-		drawHudSurface(graphics, tm, x, y, w, h, topR, topR, bottomR, bottomR, bg, 1f);
+		boolean scaled = !topDocked && HudAnimManager.pushScale(graphics, x + w * 0.5f, y + h * 0.5f, ease, 0.90f);
+		try {
+			Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.92f);
+			drawHudSurface(graphics, tm, x, y, w, h, topR, topR, bottomR, bottomR, bg, alpha);
 
-		// Subtle highlight tint ONLY while actively hovering/dragging in Chat
-		float chatHl = Math.max(st.hoverAnim * 0.55f, st.dragAnim);
-		if (chatHl > 0.02f) {
-			Render2D.rect(x, y, w, h)
-				.radii(topR, topR, bottomR, bottomR)
-				.color(theme.primary().withAlpha(0.10f * chatHl))
-				.draw(graphics);
-		}
+			// Subtle highlight tint ONLY while actively hovering/dragging in Chat
+			float chatHl = Math.max(st.hoverAnim * 0.55f, st.dragAnim);
+			if (chatHl > 0.02f) {
+				Render2D.rect(x, y, w, h)
+					.radii(topR, topR, bottomR, bottomR)
+					.color(theme.primary().withAlpha(0.10f * chatHl * alpha))
+					.draw(graphics);
+			}
 
-		float visibleTop = Math.max(0f, y);
-		float visibleH = (y + h) - visibleTop;
-		float centerY = visibleTop + visibleH * 0.5f;
-		float textY = centerY - MsdfFonts.MEDIUM.capHeight(fontSize) * 0.5f - 0.15f;
+			float visibleTop = Math.max(0f, y);
+			float visibleH = Math.max(1f, (y + h) - visibleTop);
+			float centerY = topDocked ? (y + h * 0.5f + 0.5f) : (visibleTop + visibleH * 0.5f);
+			float textY = centerY - MsdfFonts.MEDIUM.capHeight(fontSize) * 0.5f - 0.15f;
 
-		float cursorX = x + padX;
-		for (int i = 0; i < items.size(); i++) {
-			IslandItem it = items.get(i);
-			var font = it.bold ? MsdfFonts.SEMIBOLD : MsdfFonts.MEDIUM;
-			it.icon.drawCentered(graphics, cursorX + iconSize * 0.5f, centerY, iconSize, it.iconColor);
-			cursorX += iconSize + iconTextGap;
-			if (!it.prefix.isEmpty()) {
-				font.draw(graphics, it.prefix, cursorX, textY, fontSize, it.textColor);
-				cursorX += font.width(it.prefix, fontSize);
+			float cursorX = x + padX;
+			for (int i = 0; i < items.size(); i++) {
+				IslandItem it = items.get(i);
+				var font = it.bold ? MsdfFonts.SEMIBOLD : MsdfFonts.MEDIUM;
+				int tc = HudAnimManager.withAlpha(it.textColor, alpha);
+				it.icon.drawCentered(graphics, cursorX + iconSize * 0.5f, centerY, iconSize, it.iconColor.mulAlpha(alpha));
+				cursorX += iconSize + iconTextGap;
+				if (!it.prefix.isEmpty()) {
+					font.draw(graphics, it.prefix, cursorX, textY, fontSize, tc);
+					cursorX += font.width(it.prefix, fontSize);
+				}
+				if (it.roll != null) {
+					it.roll.draw(graphics, font, cursorX, textY, fontSize, tc);
+					cursorX += it.roll.width(font, fontSize);
+				}
+				if (!it.suffix.isEmpty()) {
+					font.draw(graphics, it.suffix, cursorX, textY, fontSize, tc);
+					cursorX += font.width(it.suffix, fontSize);
+				}
+				cursorX += itemGap;
 			}
-			if (it.roll != null) {
-				it.roll.draw(graphics, font, cursorX, textY, fontSize, it.textColor);
-				cursorX += it.roll.width(font, fontSize);
-			}
-			if (!it.suffix.isEmpty()) {
-				font.draw(graphics, it.suffix, cursorX, textY, fontSize, it.textColor);
-				cursorX += font.width(it.suffix, fontSize);
-			}
-			cursorX += itemGap;
+		} finally {
+			HudAnimManager.popScale(graphics, scaled);
 		}
 	}
 
@@ -523,9 +544,10 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, DesignConfig d,
 		float guiW, float dt
 	) {
+		boolean moduleEnabled = ShowcaseState.get().hudOverlayEnabled && ModuleManager.get().bossBarHud().isEnabled();
 		List<BossBarSnapshot> current = List.of();
 		Map<UUID, net.minecraft.network.chat.Component> currentComponents = new HashMap<>();
-		if (mc.gui != null && mc.gui.hud != null && mc.gui.hud.getBossOverlay() != null) {
+		if (moduleEnabled && mc.gui != null && mc.gui.hud != null && mc.gui.hud.getBossOverlay() != null) {
 			Map<UUID, LerpingBossEvent> events = ((BossHealthOverlayAccessor) mc.gui.hud.getBossOverlay()).stormvisuals$getEvents();
 			if (events != null && !events.isEmpty()) {
 				List<BossBarSnapshot> collected = new ArrayList<>(Math.min(4, events.size()));
@@ -559,6 +581,7 @@ public final class StormHudOverlay {
 		}
 
 		bossBarAnim = AnimUtil.damp(bossBarAnim, hasBoss ? 1f : 0f, hasBoss ? 10.5f : 12.0f, dt);
+		HudAnimManager.setWidgetAlpha("BOSS_BAR", bossBarAnim);
 		if (bossBarAnim < 0.01f && !hasBoss) {
 			bossProgressAnims.clear();
 			dev.stormvisuals.client.hud.BossBarProgressSmoother.clear();
@@ -774,7 +797,7 @@ public final class StormHudOverlay {
 		if (server != null && server.ip != null && !server.ip.isBlank()) {
 			return server.ip;
 		}
-		return "Singleplayer";
+		return StormLang.t("hud.wm_singleplayer");
 	}
 
 	// =========================================================================
@@ -785,20 +808,27 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean listEnabled = ShowcaseState.get().hudOverlayEnabled && mm.arrayList.isEnabled();
 		List<VisualModule> active = new ArrayList<>();
+		float maxAnim = 0f;
 		for (VisualModule m : mm.getAll()) {
-			m.arrayAnim = AnimUtil.damp(m.arrayAnim, m.isEnabled() ? 1f : 0f, 12f, dt);
+			boolean targetOn = listEnabled && m.isEnabled();
+			m.arrayAnim = AnimUtil.damp(m.arrayAnim, targetOn ? 1f : 0f, targetOn ? 12f : 14f, dt);
 			if (m.arrayAnim > 0.02f) {
 				active.add(m);
+				if (m.arrayAnim > maxAnim) {
+					maxAnim = m.arrayAnim;
+				}
 			}
 		}
+		HudAnimManager.setWidgetAlpha("ARRAYLIST", maxAnim);
 		if (active.isEmpty()) {
 			return;
 		}
 
 		float fontSize = 7.9f;
 		if (mm.arrayListSort.is("Length")) {
-			active.sort(Comparator.comparingDouble((VisualModule m) -> MsdfFonts.SEMIBOLD.width(m.getName(), fontSize)).reversed());
+			active.sort(Comparator.comparingDouble((VisualModule m) -> MsdfFonts.SEMIBOLD.width(StormLang.moduleName(m.getName()), fontSize)).reversed());
 		} else {
 			active.sort(Comparator.comparing(VisualModule::getName));
 		}
@@ -808,7 +838,7 @@ public final class StormHudOverlay {
 		float maxW = 48f;
 		float totalH = 0f;
 		for (VisualModule m : active) {
-			maxW = Math.max(maxW, MsdfFonts.SEMIBOLD.width(m.getName(), fontSize) + 12f);
+			maxW = Math.max(maxW, MsdfFonts.SEMIBOLD.width(StormLang.moduleName(m.getName()), fontSize) + 12f);
 			totalH += (itemH + spacing) * m.arrayAnim;
 		}
 		totalH = Math.max(itemH, totalH - spacing);
@@ -829,7 +859,7 @@ public final class StormHudOverlay {
 		for (int i = 0; i < active.size(); i++) {
 			VisualModule mod = active.get(i);
 			float a = mod.arrayAnim;
-			String name = mod.getName();
+			String name = StormLang.moduleName(mod.getName());
 			float w = MsdfFonts.SEMIBOLD.width(name, fontSize) + 12f;
 			float slide = (1f - a) * 10f;
 			float x = alignRight ? (st.renderX + maxW - w + slide) : (st.renderX - slide);
@@ -856,8 +886,13 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && mm.keystrokes.isEnabled();
+		float anim = HudAnimManager.stepWidget("KEYSTROKES", enabled, dt);
+		if (anim <= 0.015f) {
+			return;
+		}
 		boolean[] pressed = new boolean[5];
-		if (mc.getWindow() != null && mc.gui.screen() == null) {
+		if (enabled && mc.getWindow() != null && mc.gui.screen() == null) {
 			pressed[0] = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_W);
 			pressed[1] = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_A);
 			pressed[2] = InputConstants.isKeyDown(mc.getWindow(), GLFW.GLFW_KEY_S);
@@ -880,21 +915,26 @@ public final class StormHudOverlay {
 		float rad = mm.keystrokesRadius.get();
 		float alpha = mm.keystrokesAlpha.get() / 100f;
 
-		float chatHl = Math.max(st.hoverAnim * 0.5f, st.dragAnim);
-		if (chatHl > 0.02f) {
-			Render2D.rect(baseX - 3f, baseY - 3f, boxW + 6f, boxH + 6f)
-				.radius(rad + 2f)
-				.color(theme.primary().withAlpha(0.08f * chatHl))
-				.draw(graphics);
-		}
+		boolean scaled = HudAnimManager.pushScale(graphics, baseX + boxW * 0.5f, baseY + boxH * 0.5f, anim, 0.90f);
+		try {
+			float chatHl = Math.max(st.hoverAnim * 0.5f, st.dragAnim);
+			if (chatHl > 0.02f) {
+				Render2D.rect(baseX - 3f, baseY - 3f, boxW + 6f, boxH + 6f)
+					.radius(rad + 2f)
+					.color(theme.primary().withAlpha(0.08f * chatHl * anim))
+					.draw(graphics);
+			}
 
-		drawKeyCap(graphics, "W", baseX + sz + gap, baseY, sz, sz, rad, alpha, keyAnims[0], theme, tm, d);
-		drawKeyCap(graphics, "A", baseX, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[1], theme, tm, d);
-		drawKeyCap(graphics, "S", baseX + sz + gap, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[2], theme, tm, d);
-		drawKeyCap(graphics, "D", baseX + (sz + gap) * 2f, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[3], theme, tm, d);
+			drawKeyCap(graphics, "W", baseX + sz + gap, baseY, sz, sz, rad, alpha, keyAnims[0], theme, tm, d);
+			drawKeyCap(graphics, "A", baseX, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[1], theme, tm, d);
+			drawKeyCap(graphics, "S", baseX + sz + gap, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[2], theme, tm, d);
+			drawKeyCap(graphics, "D", baseX + (sz + gap) * 2f, baseY + sz + gap, sz, sz, rad, alpha, keyAnims[3], theme, tm, d);
 
-		if (showSpace) {
-			drawKeyCap(graphics, "SPACE", baseX, baseY + (sz + gap) * 2f, boxW, 14f, rad, alpha, keyAnims[4], theme, tm, d);
+			if (showSpace) {
+				drawKeyCap(graphics, StormLang.t("hud.space"), baseX, baseY + (sz + gap) * 2f, boxW, 14f, rad, alpha, keyAnims[4], theme, tm, d);
+			}
+		} finally {
+			HudAnimManager.popScale(graphics, scaled);
 		}
 	}
 
@@ -903,10 +943,11 @@ public final class StormHudOverlay {
 		float x, float y, float w, float h, float radius, float alpha, float pressAnim,
 		GuiTheme theme, ThemeManager tm, DesignConfig d
 	) {
+		float widgetAlpha = HudAnimManager.getWidgetAlpha("KEYSTROKES");
 		Color4 idleBg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), alpha);
 		Color4 tint = Color4.lerp(idleBg, theme.primary().withAlpha(Math.min(1f, alpha + 0.14f)), pressAnim);
-		drawHudSurface(graphics, tm, x, y, w, h, radius, radius, radius, radius, tint, 1f);
-		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, label, x + w * 0.5f, y + h * 0.5f, label.length() > 1 ? 6.8f : 8.0f, 0xFFF8FAFC);
+		drawHudSurface(graphics, tm, x, y, w, h, radius, radius, radius, radius, tint, widgetAlpha);
+		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, label, x + w * 0.5f, y + h * 0.5f, label.length() > 1 ? 6.8f : 8.0f, HudAnimManager.withAlpha(0xFFF8FAFC, widgetAlpha));
 	}
 
 	// =========================================================================
@@ -917,23 +958,27 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float time, float dt
 	) {
+		boolean moduleEnabled = ShowcaseState.get().hudOverlayEnabled && mm.targetHud.isEnabled();
 		boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
 		long now = System.nanoTime();
 
 		// Track hovered LivingEntity (player or mob) under crosshair
 		boolean hasActiveTarget = false;
-		if (mc.crosshairPickEntity instanceof LivingEntity living && living.isAlive()) {
-			lastTarget = living;
-			lastTargetSeenNanos = now;
-			hasActiveTarget = true;
-		} else if (lastTarget != null && lastTarget.isAlive() && !lastTarget.isRemoved() && (now - lastTargetSeenNanos) <= 2_000_000_000L) {
-			hasActiveTarget = true;
-		} else if (chatOpen && mc.player != null) {
-			lastTarget = mc.player;
-			hasActiveTarget = true;
+		if (moduleEnabled) {
+			if (mc.crosshairPickEntity instanceof LivingEntity living && living.isAlive()) {
+				lastTarget = living;
+				lastTargetSeenNanos = now;
+				hasActiveTarget = true;
+			} else if (lastTarget != null && lastTarget.isAlive() && !lastTarget.isRemoved() && (now - lastTargetSeenNanos) <= 2_000_000_000L) {
+				hasActiveTarget = true;
+			} else if (chatOpen && mc.player != null) {
+				lastTarget = mc.player;
+				hasActiveTarget = true;
+			}
 		}
 
 		targetHudFade = AnimUtil.damp(targetHudFade, hasActiveTarget ? 1f : 0f, hasActiveTarget ? 13f : 15f, dt);
+		HudAnimManager.setWidgetAlpha("TARGET_HUD", targetHudFade);
 		if (targetHudFade <= 0.02f || lastTarget == null) {
 			if (!hasActiveTarget) {
 				lastTarget = null;
@@ -1124,45 +1169,7 @@ public final class StormHudOverlay {
 	// =========================================================================
 
 	private static void renderCrosshair(GuiGraphicsExtractor graphics, Minecraft mc, ModuleManager mm, float dt) {
-		// Exact Minecraft vanilla 15x15 crosshair center alignment:
-		// Vanilla draws at ((guiW - 15) / 2, (guiH - 15) / 2), so center pixel (7, 7) spans
-		// [origin + 7, origin + 8] -> shifted slightly top-left relative to guiW/2, guiH/2!
-		float cx = ((graphics.guiWidth() - 15) / 2) + 7.5f;
-		float cy = ((graphics.guiHeight() - 15) / 2) + 7.5f;
-
-		float targetSpread = 0f;
-		boolean dynOn = mm.crosshairDynamic != null && mm.crosshairDynamic.get();
-		float dynStr = mm.crosshairDynamicStrength != null ? mm.crosshairDynamicStrength.get() : 1.0f;
-		if (dynOn && mc.player != null) {
-			double horizSpeed = mc.player.getDeltaMovement().horizontalDistance();
-			targetSpread += (float) Math.min(2.4, horizSpeed * 9.5);
-			if (mc.player.isSprinting()) {
-				targetSpread += 1.25f;
-			}
-			if (!mc.player.onGround()) {
-				targetSpread += 2.2f;
-			}
-			float swing = 1.0f - mc.player.getAttackStrengthScale(0f);
-			if (swing > 0.05f) {
-				targetSpread += swing * 2.8f;
-			}
-			if (mc.player.isCrouching()) {
-				targetSpread *= 0.45f;
-			}
-			targetSpread *= dynStr;
-		}
-
-		crosshairSpreadAnim = AnimUtil.damp(crosshairSpreadAnim, targetSpread, 14f, dt);
-
-		CrosshairEditorScreen.drawPixelCrosshair(
-			graphics,
-			cx, cy,
-			mm.crosshairSize != null ? mm.crosshairSize.get() : 1.0f,
-			crosshairSpreadAnim,
-			mm.crosshairColor != null ? mm.crosshairColor.getColor() : Color4.WHITE,
-			mm.crosshairOutline == null || mm.crosshairOutline.get(),
-			CrosshairConfig.get()
-		);
+		dev.stormvisuals.client.crosshair.CrosshairRenderer.renderHud(graphics, mc, mm, dt);
 	}
 
 	// =========================================================================
@@ -1173,10 +1180,11 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && ModuleManager.get().potionsHud.isEnabled();
 		boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
 		List<CardRow> rows = new ArrayList<>();
 
-		if (mc.player != null) {
+		if (enabled && mc.player != null) {
 			for (MobEffectInstance eff : mc.player.getActiveEffects()) {
 				Identifier effectId = eff.getEffect().unwrapKey().map(k -> k.identifier()).orElse(null);
 				String path = effectId != null ? effectId.getPath() : "";
@@ -1197,18 +1205,21 @@ public final class StormHudOverlay {
 			}
 		}
 
-		if (rows.isEmpty() && chatOpen) {
-			rows.add(new CardRow("Сила II", "1:04", Color4.ofArgb(0xFFEF4444), null, null, Identifier.withDefaultNamespace("mob_effect/strength"), false));
-			rows.add(new CardRow("Скорость II", "1:04", Color4.ofArgb(0xFF38BDF8), null, null, Identifier.withDefaultNamespace("mob_effect/speed"), false));
+		if (enabled && rows.isEmpty() && chatOpen) {
+			rows.add(new CardRow(StormLang.t("hud.preview_strength"), "1:04", Color4.ofArgb(0xFFEF4444), null, null, Identifier.withDefaultNamespace("mob_effect/strength"), false));
+			rows.add(new CardRow(StormLang.t("hud.preview_speed"), "1:04", Color4.ofArgb(0xFF38BDF8), null, null, Identifier.withDefaultNamespace("mob_effect/speed"), false));
 		}
 
-		potionsFade = AnimUtil.damp(potionsFade, rows.isEmpty() ? 0f : 1f, 12f, dt);
-		if (potionsFade <= 0.02f || rows.isEmpty()) {
+		boolean hasContent = enabled && !rows.isEmpty();
+		potionsFade = AnimUtil.damp(potionsFade, hasContent ? 1f : 0f, hasContent ? 12f : 14f, dt);
+		HudAnimManager.setWidgetAlpha(HudWidgetId.POTIONS.name(), potionsFade);
+		if (potionsFade <= 0.015f && !hasContent) {
+			HudAnimManager.clearCardRows(HudWidgetId.POTIONS.name());
 			return;
 		}
 
 		renderPillListCard(
-			graphics, HudWidgetId.POTIONS, "Potions", Icons.STUDIO, rows,
+			graphics, HudWidgetId.POTIONS, StormLang.t("hud.potions"), Icons.STUDIO, rows,
 			10f, 82f, guiW, guiH, theme, tm, d, drag, dt, potionsFade
 		);
 	}
@@ -1217,10 +1228,11 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && ModuleManager.get().cooldownsHud.isEnabled();
 		boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
 		List<CardRow> rows = new ArrayList<>();
 
-		if (mc.player != null) {
+		if (enabled && mc.player != null) {
 			Set<Item> checked = new LinkedHashSet<>();
 			var inv = mc.player.getInventory();
 			for (int i = 0; i < inv.getContainerSize(); i++) {
@@ -1248,18 +1260,21 @@ public final class StormHudOverlay {
 			}
 		}
 
-		if (rows.isEmpty() && chatOpen) {
-			rows.add(new CardRow("Эндер-пёрл", "4.2s", Color4.ofArgb(0xFF22D3EE), null, new ItemStack(Items.ENDER_PEARL), null, false));
-			rows.add(new CardRow("Золотое яблоко", "1.8s", Color4.ofArgb(0xFFFACC15), null, new ItemStack(Items.GOLDEN_APPLE), null, false));
+		if (enabled && rows.isEmpty() && chatOpen) {
+			rows.add(new CardRow(StormLang.t("hud.preview_pearl"), "4.2s", Color4.ofArgb(0xFF22D3EE), null, new ItemStack(Items.ENDER_PEARL), null, false));
+			rows.add(new CardRow(StormLang.t("hud.preview_gapple"), "1.8s", Color4.ofArgb(0xFFFACC15), null, new ItemStack(Items.GOLDEN_APPLE), null, false));
 		}
 
-		cooldownsFade = AnimUtil.damp(cooldownsFade, rows.isEmpty() ? 0f : 1f, 12f, dt);
-		if (cooldownsFade <= 0.02f || rows.isEmpty()) {
+		boolean hasContent = enabled && !rows.isEmpty();
+		cooldownsFade = AnimUtil.damp(cooldownsFade, hasContent ? 1f : 0f, hasContent ? 12f : 14f, dt);
+		HudAnimManager.setWidgetAlpha(HudWidgetId.COOLDOWNS.name(), cooldownsFade);
+		if (cooldownsFade <= 0.015f && !hasContent) {
+			HudAnimManager.clearCardRows(HudWidgetId.COOLDOWNS.name());
 			return;
 		}
 
 		renderPillListCard(
-			graphics, HudWidgetId.COOLDOWNS, "Cooldowns", Icons.CLOCK, rows,
+			graphics, HudWidgetId.COOLDOWNS, StormLang.t("hud.cooldowns"), Icons.CLOCK, rows,
 			10f, 146f, guiW, guiH, theme, tm, d, drag, dt, cooldownsFade
 		);
 	}
@@ -1268,28 +1283,34 @@ public final class StormHudOverlay {
 		GuiGraphicsExtractor graphics, Minecraft mc, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean enabled = ShowcaseState.get().hudOverlayEnabled && mm.hotkeysHud.isEnabled();
 		boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
 		List<CardRow> rows = new ArrayList<>();
 		Color4 iconColor = theme.primary();
 
-		for (VisualModule mod : mm.getAll()) {
-			if (mod.isEnabled() && mod.getKeyCode() != GLFW.GLFW_KEY_UNKNOWN) {
-				rows.add(new CardRow(mod.getName(), mod.getKeyName(), iconColor, Icons.BIND, null, null, false));
+		if (enabled) {
+			for (VisualModule mod : mm.getAll()) {
+				if (mod.isEnabled() && mod.getKeyCode() != GLFW.GLFW_KEY_UNKNOWN) {
+					rows.add(new CardRow(StormLang.moduleName(mod.getName()), mod.getKeyName(), iconColor, Icons.BIND, null, null, false));
+				}
+			}
+
+			if (rows.isEmpty() && chatOpen) {
+				rows.add(new CardRow(StormLang.moduleName("TargetESP"), "R", iconColor, Icons.BIND, null, null, false));
+				rows.add(new CardRow(StormLang.moduleName("Fullbright"), "V", iconColor, Icons.BIND, null, null, false));
 			}
 		}
 
-		if (rows.isEmpty() && chatOpen) {
-			rows.add(new CardRow("TargetESP", "R", iconColor, Icons.BIND, null, null, false));
-			rows.add(new CardRow("Fullbright", "V", iconColor, Icons.BIND, null, null, false));
-		}
-
-		hotkeysFade = AnimUtil.damp(hotkeysFade, rows.isEmpty() ? 0f : 1f, 12f, dt);
-		if (hotkeysFade <= 0.02f || rows.isEmpty()) {
+		boolean hasContent = enabled && !rows.isEmpty();
+		hotkeysFade = AnimUtil.damp(hotkeysFade, hasContent ? 1f : 0f, hasContent ? 12f : 14f, dt);
+		HudAnimManager.setWidgetAlpha(HudWidgetId.HOTKEYS.name(), hotkeysFade);
+		if (hotkeysFade <= 0.015f && !hasContent) {
+			HudAnimManager.clearCardRows(HudWidgetId.HOTKEYS.name());
 			return;
 		}
 
 		renderPillListCard(
-			graphics, HudWidgetId.HOTKEYS, "Hotkeys", Icons.BIND, rows,
+			graphics, HudWidgetId.HOTKEYS, StormLang.t("hud.hotkeys"), Icons.BIND, rows,
 			10f, 210f, guiW, guiH, theme, tm, d, drag, dt, hotkeysFade
 		);
 	}
@@ -1313,24 +1334,17 @@ public final class StormHudOverlay {
 		float rowH = 12.6f;
 		float bottomPad = 4.0f;
 
-		float maxRowW = MsdfFonts.SEMIBOLD.width(title, titleSize) + 16f;
-		float animatedRowsH = 0f;
-		float[] rowProgress = new float[rows.size()];
+		List<HudAnimManager.AnimatedCardRow> incoming = new ArrayList<>(rows.size());
 		for (int i = 0; i < rows.size(); i++) {
 			CardRow r = rows.get(i);
-			String key = widgetId.name() + ":" + r.name;
-			float prev = rowAnims.getOrDefault(key, 0f);
-			float cur = AnimUtil.damp(prev, 1f, 12.5f, dt);
-			rowAnims.put(key, cur);
-			rowProgress[i] = cur;
-			animatedRowsH += rowH * cur;
-
-			float nameW = MsdfFonts.MEDIUM.width(r.name, rowFontSize);
-			float badgeW = Math.max(18f, MsdfFonts.SEMIBOLD.width(r.badge, badgeFontSize) + 6.0f);
-			float needed = 10.5f + nameW + 5.0f + badgeW;
-			maxRowW = Math.max(maxRowW, needed);
+			incoming.add(new HudAnimManager.AnimatedCardRow(
+				r.name, r.badge, r.dotColor, r.icon, r.itemStack, r.effectSprite, r.urgent
+			));
 		}
-		// Clean up anims for removed rows so re-entering rows animate fresh!
+		List<HudAnimManager.AnimatedCardRow> displayRows = HudAnimManager.updateCardRows(
+			widgetId.name(), incoming, !rows.isEmpty(), dt
+		);
+		// Retain legacy lambda for HotSwap binary compatibility
 		String prefix = widgetId.name() + ":";
 		rowAnims.keySet().removeIf(k -> {
 			if (!k.startsWith(prefix)) return false;
@@ -1339,6 +1353,21 @@ public final class StormHudOverlay {
 			}
 			return true;
 		});
+		if (displayRows.isEmpty()) {
+			return;
+		}
+
+		float maxRowW = MsdfFonts.SEMIBOLD.width(title, titleSize) + 16f;
+		float animatedRowsH = 0f;
+		for (int i = 0; i < displayRows.size(); i++) {
+			HudAnimManager.AnimatedCardRow r = displayRows.get(i);
+			animatedRowsH += rowH * r.anim;
+
+			float nameW = MsdfFonts.MEDIUM.width(r.name, rowFontSize);
+			float badgeW = Math.max(18f, MsdfFonts.SEMIBOLD.width(r.badge, badgeFontSize) + 6.0f);
+			float needed = 10.5f + nameW + 5.0f + badgeW;
+			maxRowW = Math.max(maxRowW, needed);
+		}
 
 		float targetW = Math.clamp(maxRowW + padX * 2f, 76f, 134f);
 		float prevW = cardWidthAnims.getOrDefault(widgetId, targetW);
@@ -1388,9 +1417,9 @@ public final class StormHudOverlay {
 		}
 
 		float curY = y + headerH + 1.0f;
-		for (int i = 0; i < rows.size(); i++) {
-			CardRow r = rows.get(i);
-			float ra = rowProgress[i];
+		for (int i = 0; i < displayRows.size(); i++) {
+			HudAnimManager.AnimatedCardRow r = displayRows.get(i);
+			float ra = r.anim;
 			float rowAlpha = alpha * ra;
 			if (rowAlpha <= 0.02f) {
 				curY += rowH * ra;
@@ -1483,54 +1512,11 @@ public final class StormHudOverlay {
 	}
 
 	private static String translateItemRu(Item item, String fallback) {
-		if (item == Items.ENDER_PEARL) return "Эндер-пёрл";
-		if (item == Items.GOLDEN_APPLE) return "Золотое яблоко";
-		if (item == Items.ENCHANTED_GOLDEN_APPLE) return "Чар. яблоко";
-		if (item == Items.CHORUS_FRUIT) return "Плод хоруса";
-		if (item == Items.SHIELD) return "Щит";
-		if (item == Items.WIND_CHARGE) return "Заряд ветра";
-		if (item == Items.GOAT_HORN) return "Козий рог";
-		if (item == Items.TOTEM_OF_UNDYING) return "Тотем";
-		return fallback;
+		return StormLang.itemName(item, fallback);
 	}
 
 	private static String translateEffectRu(String path, String fallback) {
-		return switch (path) {
-			case "speed" -> "Скорость";
-			case "slowness" -> "Замедление";
-			case "haste" -> "Спешка";
-			case "mining_fatigue" -> "Утомление";
-			case "strength" -> "Сила";
-			case "instant_health" -> "Исцеление";
-			case "instant_damage" -> "Урон";
-			case "jump_boost" -> "Прыгучесть";
-			case "nausea" -> "Тошнота";
-			case "regeneration" -> "Регенерация";
-			case "resistance" -> "Сопротивление";
-			case "fire_resistance" -> "Огнестойкость";
-			case "water_breathing" -> "Подводное дыхание";
-			case "invisibility" -> "Невидимость";
-			case "blindness" -> "Слепота";
-			case "night_vision" -> "Ночное зрение";
-			case "hunger" -> "Голод";
-			case "weakness" -> "Слабость";
-			case "poison" -> "Отравление";
-			case "wither" -> "Иссушение";
-			case "health_boost" -> "Прилив здоровья";
-			case "absorption" -> "Поглощение";
-			case "saturation" -> "Насыщение";
-			case "glowing" -> "Свечение";
-			case "levitation" -> "Левитация";
-			case "luck" -> "Везение";
-			case "unluck" -> "Невезение";
-			case "slow_falling" -> "Плавное падение";
-			case "conduit_power" -> "Сила источника";
-			case "dolphins_grace" -> "Грация дельфина";
-			case "bad_omen" -> "Дурное знамение";
-			case "hero_of_the_village" -> "Герой деревни";
-			case "darkness" -> "Тьма";
-			default -> fallback;
-		};
+		return StormLang.effectName(path, fallback);
 	}
 
 	private static MobFace resolveMobFace(EntityType<?> type) {

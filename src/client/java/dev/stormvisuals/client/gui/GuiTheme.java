@@ -110,9 +110,9 @@ public record GuiTheme(
 		// Apply a little of the accent's hue while keeping all themes equally dark.
 		float gray = accent.r() * 0.2126f + accent.g() * 0.7152f + accent.b() * 0.0722f;
 		return new Color4(
-			base.r() + (accent.r() - gray) * 0.022f,
-			base.g() + (accent.g() - gray) * 0.022f,
-			base.b() + (accent.b() - gray) * 0.022f,
+			base.r() + (accent.r() - gray) * 0.007f,
+			base.g() + (accent.g() - gray) * 0.007f,
+			base.b() + (accent.b() - gray) * 0.007f,
 			base.a()
 		).toArgb();
 	}
@@ -124,8 +124,9 @@ public record GuiTheme(
 	/** HotSwap-safe accessor that guarantees the latest swatch definitions even without JVM restart. */
 	public static List<GuiTheme> presets() {
 		List<GuiTheme> cached = livePresets;
+		int expectedAmethystWin = tintedSurface(0xFF090A0B, Color4.ofArgb(0xFF9364FF));
 		if (cached == null || cached.size() != 12
-			|| cached.getFirst().windowTop() != 0xFF090A0B || cached.getLast().accent1() != 0xFF20C4CF) {
+			|| cached.get(1).windowTop() != expectedAmethystWin || cached.getLast().accent1() != 0xFF20C4CF) {
 			cached = buildPresets();
 			livePresets = cached;
 		}

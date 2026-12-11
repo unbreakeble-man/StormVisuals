@@ -29,7 +29,9 @@ Open-source client-side visual & HUD mod for **Minecraft 26.2 (Fabric)** with a 
 ./gradlew build
 ```
 
-The compiled mod JAR will be located in `build/libs/stormvisuals-1.0.0.jar`.
+The compiled mod JAR will be located in `build/libs/stormvisuals-1.1.0.jar`.
+
+See the [changelog](CHANGELOG.md) for the changes in this version.
 
 ## License
 

@@ -49,7 +49,7 @@ public final class AtmosphereTrails {
 	}
 
 	public void update(LocalPlayer player, float dt, boolean snowMode, boolean footprintsEnabled, StepKickListener kickListener) {
-		float maxLife = snowMode ? 24.0f : 9.0f;
+		float maxLife = snowMode ? 28.0f : 9.0f;
 
 		for (int i = 0; i < MAX_TRAILS; i++) {
 			if (!this.active[i]) continue;
@@ -87,9 +87,9 @@ public final class AtmosphereTrails {
 		// 1. Landing stomp after a jump/fall!
 		if (!this.wasOnGround && this.peakAirFall > 0.14f) {
 			float stomp = Math.clamp(1.65f + this.peakAirFall * 0.9f, 1.65f, 2.35f);
-			// Stamp both feet on landing
-			addStamp(px + rx * 0.16, py, pz + rz * 0.16, fx, fz, 1.28f, stomp);
-			addStamp(px - rx * 0.16, py, pz - rz * 0.16, fx, fz, 1.28f, stomp);
+			// Stamp both square feet side-by-side on landing
+			addStamp(px + rx * 0.165, py, pz + rz * 0.165, fx, fz, 1.12f, stomp);
+			addStamp(px - rx * 0.165, py, pz - rz * 0.165, fx, fz, 1.12f, stomp);
 			this.lastStepX = px;
 			this.lastStepY = py;
 			this.lastStepZ = pz;
@@ -120,15 +120,15 @@ public final class AtmosphereTrails {
 			return;
 		}
 
-		// Slightly tighter stride in snow so snowdrifts carve a continuous natural footpath!
-		double stride = snowMode ? 0.40 : 0.48;
+		// Clean alternating left/right stride so individual square Minecraft footprints read crisply
+		double stride = snowMode ? 0.44 : 0.48;
 		if (distSq >= stride * stride) {
-			float side = this.nextRightFoot ? 0.145f : -0.145f;
+			float side = this.nextRightFoot ? 0.155f : -0.155f;
 			this.nextRightFoot = !this.nextRightFoot;
 
 			double sx = px + rx * side;
 			double sz = pz + rz * side;
-			float sc = snowMode ? 1.15f : 1.0f;
+			float sc = snowMode ? 1.05f : 1.0f;
 			addStamp(sx, py, sz, fx, fz, sc, 1.0f);
 
 			this.lastStepX = px;

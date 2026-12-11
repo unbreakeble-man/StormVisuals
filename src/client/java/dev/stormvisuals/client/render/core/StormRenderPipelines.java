@@ -309,6 +309,9 @@ public final class StormRenderPipelines {
 			RenderPipeline cand = buildMenuBg(rev);
 			if (tryCompile(cand, diskSource)) MENU_BG = cand; else failed.add("menu_bg");
 		}
+		if (all || baseFilter.equals("main_menu_smoke")) {
+			if (!MainMenuSmokePipeline.tryReload(rev, diskSource)) failed.add("main_menu_smoke");
+		}
 		if (all || baseFilter.equals("world_glow")) {
 			RenderPipeline cand = buildWorldGlow(rev);
 			if (tryCompile(cand, diskSource)) {
@@ -332,9 +335,13 @@ public final class StormRenderPipelines {
 		}
 	}
 
-	private static boolean tryCompile(RenderPipeline candidate, ShaderSource source) {
+	static boolean tryCompile(RenderPipeline candidate, ShaderSource source) {
 		try {
-			CompiledRenderPipeline compiled = RenderSystem.getDevice().precompilePipeline(candidate, source);
+			var device = RenderSystem.getDevice();
+			if (device == null) {
+				return false;
+			}
+			CompiledRenderPipeline compiled = device.precompilePipeline(candidate, source);
 			return compiled != null && compiled.isValid();
 		} catch (Throwable t) {
 			StormVisualsClient.LOGGER.error("Shader compile exception for {}", candidate.getLocation(), t);

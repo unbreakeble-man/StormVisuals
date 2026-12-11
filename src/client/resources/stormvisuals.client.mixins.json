@@ -1,6 +1,7 @@
 {
 	"required": true,
 	"package": "dev.stormvisuals.client.mixin",
+	"plugin": "dev.stormvisuals.client.mixin.StormMixinPlugin",
 	"compatibilityLevel": "JAVA_25",
 	"client": [
 		"BossHealthOverlayAccessor",
@@ -30,6 +31,6 @@
 		"TrueTypeFontGuardMixin"
 	],
 	"injectors": {
-		"defaultRequire": 1
+		"defaultRequire": 0
 	}
 }

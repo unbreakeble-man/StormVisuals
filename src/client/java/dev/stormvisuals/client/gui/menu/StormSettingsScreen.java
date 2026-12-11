@@ -5,6 +5,7 @@ import dev.stormvisuals.client.gui.GuiTheme;
 import dev.stormvisuals.client.gui.StormClickGuiScreen;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.SafeRenderGuard;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.render.BorderAlign;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
@@ -169,8 +170,8 @@ public final class StormSettingsScreen extends Screen {
 
 		// ---- HEADER ----
 		float headY = shellY + pad - 2f;
-		MsdfFonts.SEMIBOLD.draw(graphics, "Настройки", innerX, headY, 10.2f, Color4.ofArgb(0xFFF8FAFC).mulAlpha(eased).toArgb());
-		MsdfFonts.MEDIUM.draw(graphics, "Настройки игры и клиента", innerX, headY + 13f, 6.2f, Color4.ofArgb(0xFF6B7471).mulAlpha(eased).toArgb());
+		MsdfFonts.SEMIBOLD.draw(graphics, StormLang.t("settings.title"), innerX, headY, 10.2f, Color4.ofArgb(0xFFF8FAFC).mulAlpha(eased).toArgb());
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.t("settings.subtitle"), innerX, headY + 13f, 6.2f, Color4.ofArgb(0xFF6B7471).mulAlpha(eased).toArgb());
 
 		// ClickGUI pill button in top-right of header
 		float cgW = 68f;
@@ -207,26 +208,26 @@ public final class StormSettingsScreen extends Screen {
 		float leftX = innerX;
 		float rightX = innerX + colW + gapX;
 
-		drawOptionButton(graphics, theme, "opt_video", leftX, curY, colW, btnH, "Настройки графики", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_video", leftX, curY, colW, btnH, StormLang.t("settings.video"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new VideoSettingsScreen(this, mc, opt));
 		});
-		drawOptionButton(graphics, theme, "opt_sound", rightX, curY, colW, btnH, "Музыка и звуки", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_sound", rightX, curY, colW, btnH, StormLang.t("settings.sound"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new SoundOptionsScreen(this, opt));
 		});
 		curY += btnH + gapY;
 
-		drawOptionButton(graphics, theme, "opt_ctrl", leftX, curY, colW, btnH, "Управление", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_ctrl", leftX, curY, colW, btnH, StormLang.t("settings.controls"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new ControlsScreen(this, opt));
 		});
-		drawOptionButton(graphics, theme, "opt_mouse", rightX, curY, colW, btnH, "Настройки мыши", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_mouse", rightX, curY, colW, btnH, StormLang.t("settings.mouse"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new MouseSettingsScreen(this, opt));
 		});
 		curY += btnH + gapY;
 
-		drawOptionButton(graphics, theme, "opt_skin", leftX, curY, colW, btnH, "Настройка скина", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_skin", leftX, curY, colW, btnH, StormLang.t("settings.skin"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new SkinCustomizationScreen(this, opt));
 		});
-		drawOptionButton(graphics, theme, "opt_packs", rightX, curY, colW, btnH, "Наборы ресурсов", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_packs", rightX, curY, colW, btnH, StormLang.t("settings.packs"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new PackSelectionScreen(
 				mc.getResourcePackRepository(),
 				repo -> {
@@ -239,18 +240,18 @@ public final class StormSettingsScreen extends Screen {
 		});
 		curY += btnH + gapY;
 
-		drawOptionButton(graphics, theme, "opt_lang", leftX, curY, colW, btnH, "Язык", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_lang", leftX, curY, colW, btnH, StormLang.t("settings.lang"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new LanguageSelectScreen(this, opt, mc.getLanguageManager()));
 		});
-		drawOptionButton(graphics, theme, "opt_chat", rightX, curY, colW, btnH, "Настройки чата", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_chat", rightX, curY, colW, btnH, StormLang.t("settings.chat"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new ChatOptionsScreen(this, opt));
 		});
 		curY += btnH + gapY;
 
-		drawOptionButton(graphics, theme, "opt_online", leftX, curY, colW, btnH, "Сетевая игра", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_online", leftX, curY, colW, btnH, StormLang.t("settings.online"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new OnlineOptionsScreen(this, opt));
 		});
-		drawOptionButton(graphics, theme, "opt_access", rightX, curY, colW, btnH, "Спец. возможности", eased, dt, mouseX, mouseY, () -> {
+		drawOptionButton(graphics, theme, "opt_access", rightX, curY, colW, btnH, StormLang.t("settings.accessibility"), eased, dt, mouseX, mouseY, () -> {
 			mc.gui.setScreen(new AccessibilityOptionsScreen(this, opt));
 		});
 		curY += btnH + 9f;
@@ -286,8 +287,8 @@ public final class StormSettingsScreen extends Screen {
 
 		float tx = x + 11f;
 		float tw = w - 22f;
-		String valLabel = curFov == 70 ? "Норм. (70)" : (curFov == 110 ? "Quake Pro (110)" : String.valueOf(curFov));
-		MsdfFonts.MEDIUM.draw(graphics, "Поле зрения (FOV)", tx, y + 7.5f, 7.0f, Color4.ofArgb(0xFFA2A2A2).mulAlpha(alpha).toArgb());
+		String valLabel = StormLang.fovValueLabel(curFov);
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.t("settings.fov"), tx, y + 7.5f, 7.0f, Color4.ofArgb(0xFFA2A2A2).mulAlpha(alpha).toArgb());
 		MsdfFonts.SEMIBOLD.drawRight(graphics, valLabel, tx + tw, y + 7.5f, 7.0f, Color4.ofArgb(0xFFE6EAE9).mulAlpha(alpha).toArgb());
 
 		float trackY = y + 22f;
@@ -365,7 +366,7 @@ public final class StormSettingsScreen extends Screen {
 			.alpha(alpha)
 			.draw(graphics);
 
-		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, "Готово", x + w * 0.5f, y + h * 0.5f, 7.5f, Color4.ofArgb(0xFF090B0E).mulAlpha(alpha).toArgb());
+		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, StormLang.t("settings.done"), x + w * 0.5f, y + h * 0.5f, 7.5f, Color4.ofArgb(0xFF090B0E).mulAlpha(alpha).toArgb());
 		this.clickZones.add(new ClickZone(x, y, w, h, btn -> {
 			if (btn == 0) onClick.run();
 		}));

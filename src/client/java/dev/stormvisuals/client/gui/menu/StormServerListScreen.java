@@ -7,6 +7,7 @@ import dev.stormvisuals.client.gui.AnimUtil;
 import dev.stormvisuals.client.gui.GuiTheme;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.SafeRenderGuard;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.render.BorderAlign;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
@@ -169,7 +170,7 @@ public final class StormServerListScreen extends Screen {
 			data.setState(ServerData.State.PINGING);
 			data.ping = -1L;
 			data.status = Component.empty();
-			data.motd = Component.literal("Пингуем сервер...");
+			data.motd = Component.literal(StormLang.t("servers.pinging_motd"));
 			data.playerList = List.of();
 			PING_POOL.submit(() -> {
 				try {
@@ -188,7 +189,7 @@ public final class StormServerListScreen extends Screen {
 					);
 				} catch (Exception e) {
 					data.setState(ServerData.State.UNREACHABLE);
-					data.motd = Component.literal("Не удалось подключиться");
+					data.motd = Component.literal(StormLang.t("servers.unreachable"));
 				}
 			});
 		}
@@ -269,8 +270,8 @@ public final class StormServerListScreen extends Screen {
 		// ---- HEADER ----
 		float headY = shellY + 11f;
 		int count = this.serverList != null ? this.serverList.size() : 0;
-		MsdfFonts.SEMIBOLD.draw(graphics, "Сетевая игра", innerX, headY, 10.2f, Color4.ofArgb(0xFFF8FAFC).mulAlpha(eased).toArgb());
-		String sub = count == 0 ? "Добавьте сервер для подключения" : (count + " серверов - Двойной клик для входа");
+		MsdfFonts.SEMIBOLD.draw(graphics, StormLang.t("servers.title"), innerX, headY, 10.2f, Color4.ofArgb(0xFFF8FAFC).mulAlpha(eased).toArgb());
+		String sub = StormLang.serverCountSub(count);
 		MsdfFonts.MEDIUM.draw(graphics, sub, innerX, headY + 13f, 6.2f, Color4.ofArgb(0xFF6B7471).mulAlpha(eased).toArgb());
 
 		// AltManager profile pill on top-right of header (matches Main Menu & ClickGUI)
@@ -316,7 +317,7 @@ public final class StormServerListScreen extends Screen {
 
 		if (count == 0) {
 			MsdfFonts.MEDIUM.drawCenteredXY(
-				graphics, "Список серверов пуст",
+				graphics, StormLang.t("servers.empty"),
 				this.listX + this.listW * 0.5f, this.listY + this.listH * 0.44f, 7.8f,
 				Color4.ofArgb(0xFF6B7471).mulAlpha(eased).toArgb()
 			);
@@ -383,25 +384,25 @@ public final class StormServerListScreen extends Screen {
 		boolean hasSelection = this.serverList != null && this.selectedIndex >= 0 && this.selectedIndex < this.serverList.size();
 
 		float w3 = (innerW - bgap * 2f) / 3f;
-		drawButton(graphics, theme, innerX, row1Y, w3, bh, "Подключиться", hasSelection, false, hasSelection, eased, mouseX, mouseY, () -> {
+		drawButton(graphics, theme, innerX, row1Y, w3, bh, StormLang.t("servers.join"), hasSelection, false, hasSelection, eased, mouseX, mouseY, () -> {
 			if (hasSelection) connectTo(this.serverList.get(this.selectedIndex));
 		});
-		drawButton(graphics, theme, innerX + w3 + bgap, row1Y, w3, bh, "Прямой вход", false, false, true, eased, mouseX, mouseY, () -> openModal(ModalMode.DIRECT, -1));
-		drawButton(graphics, theme, innerX + (w3 + bgap) * 2f, row1Y, w3, bh, "Добавить", false, false, true, eased, mouseX, mouseY, () -> openModal(ModalMode.ADD, -1));
+		drawButton(graphics, theme, innerX + w3 + bgap, row1Y, w3, bh, StormLang.t("servers.direct"), false, false, true, eased, mouseX, mouseY, () -> openModal(ModalMode.DIRECT, -1));
+		drawButton(graphics, theme, innerX + (w3 + bgap) * 2f, row1Y, w3, bh, StormLang.t("servers.add"), false, false, true, eased, mouseX, mouseY, () -> openModal(ModalMode.ADD, -1));
 
 		float w4 = (innerW - bgap * 3f) / 4f;
-		drawButton(graphics, theme, innerX, row2Y, w4, bh, "Изменить", false, false, hasSelection, eased, mouseX, mouseY, () -> {
+		drawButton(graphics, theme, innerX, row2Y, w4, bh, StormLang.t("servers.edit"), false, false, hasSelection, eased, mouseX, mouseY, () -> {
 			if (hasSelection) openModal(ModalMode.EDIT, this.selectedIndex);
 		});
-		drawButton(graphics, theme, innerX + w4 + bgap, row2Y, w4, bh, "Удалить", false, hasSelection, hasSelection, eased, mouseX, mouseY, () -> {
+		drawButton(graphics, theme, innerX + w4 + bgap, row2Y, w4, bh, StormLang.t("servers.delete"), false, hasSelection, hasSelection, eased, mouseX, mouseY, () -> {
 			if (this.serverList != null && this.selectedIndex >= 0 && this.selectedIndex < this.serverList.size()) {
 				this.serverList.remove(this.serverList.get(this.selectedIndex));
 				this.serverList.save();
 				this.selectedIndex = Math.min(this.selectedIndex, this.serverList.size() - 1);
 			}
 		});
-		drawButton(graphics, theme, innerX + (w4 + bgap) * 2f, row2Y, w4, bh, "Обновить", false, false, true, eased, mouseX, mouseY, this::pingAllServers);
-		drawButton(graphics, theme, innerX + (w4 + bgap) * 3f, row2Y, w4, bh, "Назад", false, false, true, eased, mouseX, mouseY, this::onClose);
+		drawButton(graphics, theme, innerX + (w4 + bgap) * 2f, row2Y, w4, bh, StormLang.t("servers.refresh"), false, false, true, eased, mouseX, mouseY, this::pingAllServers);
+		drawButton(graphics, theme, innerX + (w4 + bgap) * 3f, row2Y, w4, bh, StormLang.t("servers.back"), false, false, true, eased, mouseX, mouseY, this::onClose);
 
 		// ---- INLINE MODAL OVERLAY ----
 		if (this.modalAnim > 0.02f) {
@@ -568,15 +569,15 @@ public final class StormServerListScreen extends Screen {
 		if (inList && mc != null && isInside(mouseX, mouseY, barsX - 2f, y + 3f, barsW + 4f, 13f)) {
 			Component tip;
 			if (incompatible) {
-				tip = Component.literal("Несовместимая версия: " + (data.version != null ? data.version.getString() : "?"));
+				tip = Component.literal(StormLang.t("servers.incompatible") + (data.version != null ? data.version.getString() : "?"));
 			} else if (pinging) {
-				tip = Component.literal("Пингуем...");
+				tip = Component.literal(StormLang.t("servers.pinging"));
 			} else if (!reachable) {
-				tip = Component.literal("Нет соединения");
+				tip = Component.literal(StormLang.t("servers.no_conn"));
 			} else if (ping >= 0) {
-				tip = Component.literal(ping + " мс");
+				tip = Component.literal(ping + StormLang.t("servers.ms_suffix"));
 			} else {
-				tip = Component.literal("Онлайн");
+				tip = Component.literal(StormLang.t("servers.online"));
 			}
 			graphics.setTooltipForNextFrame(mc.font, tip, mouseX, mouseY);
 		}
@@ -605,7 +606,7 @@ public final class StormServerListScreen extends Screen {
 					if (sample != null && !sample.isEmpty()) {
 						graphics.setTooltipForNextFrame(mc.font, sample, Optional.empty(), mouseX, mouseY);
 					} else if (ping >= 0) {
-						graphics.setTooltipForNextFrame(mc.font, Component.literal("Пинг: " + ping + " мс"), mouseX, mouseY);
+						graphics.setTooltipForNextFrame(mc.font, Component.literal(StormLang.t("servers.ping_prefix") + ping + StormLang.t("servers.ms_suffix")), mouseX, mouseY);
 					}
 				}
 			}
@@ -697,9 +698,9 @@ public final class StormServerListScreen extends Screen {
 			.draw(graphics);
 
 		String title = switch (this.modalMode) {
-			case ADD -> "Добавить сервер";
-			case EDIT -> "Редактировать сервер";
-			case DIRECT -> "Прямое подключение";
+			case ADD -> StormLang.t("servers.modal.add");
+			case EDIT -> StormLang.t("servers.modal.edit");
+			case DIRECT -> StormLang.t("servers.modal.direct");
 			case NONE -> "";
 		};
 		MsdfFonts.SEMIBOLD.draw(graphics, title, mx + 14f, my + 12f, 9.2f, Color4.ofArgb(0xFFF8FAFC).mulAlpha(a).toArgb());
@@ -709,10 +710,10 @@ public final class StormServerListScreen extends Screen {
 		float curY = my + 30f;
 
 		if (!isDirect) {
-			drawModalField(graphics, theme, mx + pad, curY, fw, "Название сервера", this.modalName, "Minecraft Server", this.modalFocusField == 0, time, a, () -> this.modalFocusField = 0);
+			drawModalField(graphics, theme, mx + pad, curY, fw, StormLang.t("servers.modal.name"), this.modalName, "Minecraft Server", this.modalFocusField == 0, time, a, () -> this.modalFocusField = 0);
 			curY += 36f;
 		}
-		drawModalField(graphics, theme, mx + pad, curY, fw, "IP адрес сервера", this.modalIp, "play.example.com", this.modalFocusField == 1 || isDirect, time, a, () -> this.modalFocusField = 1);
+		drawModalField(graphics, theme, mx + pad, curY, fw, StormLang.t("servers.modal.ip"), this.modalIp, "play.example.com", this.modalFocusField == 1 || isDirect, time, a, () -> this.modalFocusField = 1);
 		curY += 36f;
 
 		if (!this.modalError.isEmpty()) {
@@ -722,11 +723,11 @@ public final class StormServerListScreen extends Screen {
 		float bY = my + mh - 28f;
 		float gap = 6f;
 		float bw = (fw - gap) * 0.5f;
-		drawModalButton(graphics, theme, mx + pad, bY, bw, 19.5f, "Отмена", false, a, mouseX, mouseY, () -> {
+		drawModalButton(graphics, theme, mx + pad, bY, bw, 19.5f, StormLang.t("servers.modal.cancel"), false, a, mouseX, mouseY, () -> {
 			this.modalMode = ModalMode.NONE;
 			this.modalError = "";
 		});
-		drawModalButton(graphics, theme, mx + pad + bw + gap, bY, bw, 19.5f, isDirect ? "Войти" : "Сохранить", true, a, mouseX, mouseY, this::confirmModal);
+		drawModalButton(graphics, theme, mx + pad + bw + gap, bY, bw, 19.5f, isDirect ? StormLang.t("servers.modal.connect") : StormLang.t("servers.modal.save"), true, a, mouseX, mouseY, this::confirmModal);
 	}
 
 	private void drawModalField(
@@ -799,7 +800,7 @@ public final class StormServerListScreen extends Screen {
 	private void confirmModal() {
 		String ip = this.modalIp.trim();
 		if (ip.isEmpty() || !ServerAddress.isValidAddress(ip)) {
-			this.modalError = "Некорректный IP адрес сервера";
+			this.modalError = StormLang.t("servers.modal.invalid_ip");
 			return;
 		}
 		if (this.modalMode == ModalMode.DIRECT) {

@@ -14,7 +14,7 @@ import org.joml.Matrix3x2f;
  * Matches StormVisuals' refined obsidian-graphite aesthetic with zero purple AI-slop.
  */
 public final class StormArtwork {
-	public static final int BACKGROUND = 0xFF07080B;
+	public static final int BACKGROUND = 0xFF060E1E;
 	static final int INK = 0xFFF4F6F8;
 	static final int MUTED = 0xFF6B7280;
 	static final int TRACK = 0xFF181B22;

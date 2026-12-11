@@ -55,9 +55,13 @@ public final class MenuBackdrop {
 		}
 	}
 
-	/** Backward-compatible overload. */
+	/** Keep the title screen's smoke moving continuously across the account switcher. */
 	public static void renderAtmosphere(GuiGraphicsExtractor graphics, float width, float height, float time, boolean inWorld) {
-		renderCustomBg(graphics, width, height, width * 0.5f, height * 0.5f, time, inWorld);
+		if (!inWorld) {
+			MainMenuBackground.draw(graphics, Math.round(width), Math.round(height));
+			return;
+		}
+		renderCustomBg(graphics, width, height, width * 0.5f, height * 0.5f, time, true);
 	}
 
 	/**

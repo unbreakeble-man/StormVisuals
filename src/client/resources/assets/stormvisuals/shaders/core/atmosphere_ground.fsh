@@ -28,9 +28,10 @@ layout(std140) uniform Trails {
 in vec3 vLocalPos;
 in vec3 vRelPos;
 in vec3 vWorldPos;
-in vec4 vData;        // x = smoothWetness, y = affinity, z = smoothSkyLight, w = smoothBlockLight
+in vec4 vData;        // x = smoothWetness (>1.0 = wall drift bank), y = affinity, z = smoothSkyLight, w = smoothBlockLight
 in vec4 vClipPos;
 in float vSnowLift;
+in float vSkirt;
 
 out vec4 fragColor;
 
@@ -118,19 +119,49 @@ vec3 computeFastRipples(vec2 xz, float time, float intensity) {
     return vec3(grad * intensity, clamp(glint * intensity, 0.0, 1.0));
 }
 
-// ---- Oriented boot-print SDF in XZ plane ----
-// Returns signed distance (< 0 inside boot print)
-float bootPrintSdf(vec2 relXZ, vec2 fwd, float sc, bool circularStomp) {
-    if (circularStomp) {
-        return length(relXZ) - 0.22 * sc;
-    }
+// ---- Oriented Minecraft-style square footprint SDF in XZ plane ----
+// Returns signed distance (< 0 inside square footprint) and analytical outward edge normal in gradWorld
+float mcSquarePrintSdf(vec2 relXZ, vec2 fwd, float sc, bool stomp, out vec2 gradWorld) {
     vec2 right = vec2(-fwd.y, fwd.x);
     vec2 q = vec2(dot(relXZ, right), dot(relXZ, fwd));
-    // Capsule-like boot sole (slightly wider at toe q.y > 0, narrower at heel)
-    float halfLen = 0.115 * sc;
-    float halfW = mix(0.075, 0.095, smoothstep(-halfLen, halfLen, q.y)) * sc;
-    vec2 p = vec2(q.x, q.y - clamp(q.y, -halfLen, halfLen));
-    return length(p) - halfW;
+    // Crisp square Minecraft player foot (~4x4 pixels = ~0.24x0.25 blocks)
+    vec2 halfExt = vec2(0.115, 0.125) * sc * (stomp ? 1.12 : 1.0);
+    vec2 d = abs(q) - halfExt;
+    float outside = length(max(d, 0.0));
+    float inside = min(max(d.x, d.y), 0.0);
+    float sdf = outside + inside;
+
+    vec2 sq = vec2(q.x >= 0.0 ? 1.0 : -1.0, q.y >= 0.0 ? 1.0 : -1.0);
+    vec2 gLocal;
+    if (d.x > 0.0 || d.y > 0.0) {
+        vec2 m = max(d, 0.0);
+        gLocal = (m / max(length(m), 0.0001)) * sq;
+    } else {
+        gLocal = (d.x > d.y) ? vec2(sq.x, 0.0) : vec2(0.0, sq.y);
+    }
+    gradWorld = right * gLocal.x + fwd * gLocal.y;
+    return sdf;
+}
+
+// Sculpted wind-blown snowdrift mounds + rolling dune ridges (matches atmosphere_ground.vsh 100%)
+float snowDriftShape(vec2 wp) {
+    vec2 warp = vec2(
+        vnoise(wp * 0.16 + vec2(3.1, 7.4)),
+        vnoise(wp * 0.16 + vec2(11.7, 2.3))
+    ) - 0.5;
+    vec2 p = wp + warp * 1.9;
+
+    float mound1 = vnoise(p * 0.22 + vec2(4.1, 9.2));
+    float mound2 = vnoise(p * 0.44 - vec2(7.3, 2.8));
+    float baseMound = mound1 * 0.66 + mound2 * 0.34;
+    float bank = smoothstep(0.24, 0.84, baseMound);
+    bank = bank * bank * (3.0 - 2.0 * bank);
+
+    float dunePhase = dot(p, vec2(0.58, 0.36)) + vnoise(p * 0.28) * 1.6;
+    float dune = pow(0.5 + 0.5 * sin(dunePhase), 1.8) * 0.22 * smoothstep(0.18, 0.62, baseMound);
+    float detail = vnoise(wp * 0.85 + vec2(1.9, 5.4)) * 0.08;
+
+    return clamp(bank * 0.82 + dune + detail, 0.0, 1.12);
 }
 
 // ---- Procedural overcast storm sky fallback (soft, non-blowing-out) ----
@@ -193,7 +224,8 @@ vec3 softHighlight(vec3 c) {
 
 void main() {
     float globalFade = WeatherTint.a;
-    if (globalFade <= 0.004 || vData.x <= 0.005) {
+    bool isSnowMode = (Params1.z >= 0.5);
+    if (globalFade <= 0.004 || (!isSnowMode && vData.x <= 0.005) || (isSnowMode && vData.y <= 0.005)) {
         discard;
     }
 
@@ -221,31 +253,33 @@ void main() {
     bool doFootprints = (ProjInfo.w > 0.5 && tCount > 0);
 
     // =========================================================================
-    // STYLE 1: SNOW — 3D Undulating Snowdrifts ("Сугробы") + Real-Time Trampling!
+    // STYLE 1: SNOW — Sculpted 3D Snowdrifts ("Сугробы") + Square MC Footprints!
     // =========================================================================
-    if (Params1.z >= 0.5) {
-        float snowMaskBase = vData.x * vData.y * coverage;
-        // Organic snow coverage variation so edges look drifted & natural
-        float nBroad = fbm3(wp * 0.24 + vec2(4.1, 9.2));
-        float nFine  = vnoise(wp * 1.85 + vec2(2.7, 6.4));
-        float nMicro = vnoise(wp * 8.5);
-        float driftHeight = nBroad * 0.72 + nFine * 0.28;
+    if (isSnowMode) {
+        float edgeSupport = clamp(vData.x, 0.0, 1.0);
+        float wallBank = max(0.0, vData.x - 1.0);
+        float snowMaskBase = vData.y * coverage;
 
-        // Smooth snow cover alpha (blends naturally into blocks at lower coverage or sheltered edges)
-        float snowCover = smoothstep(0.10, 0.42, snowMaskBase * (0.68 + 0.55 * driftHeight));
+        // Exact same 3D snowdrift heightfield as vertex shader so lighting matches geometry 100%!
+        float driftH = snowDriftShape(wp);
+        float totalDepth = clamp(driftH * (0.45 + 0.55 * edgeSupport) + wallBank * 0.45, 0.0, 1.25);
+
+        // Smooth snow coverage: solid on full blocks, light dusting on leaves/thin edges
+        float snowCover = smoothstep(0.08, 0.34, snowMaskBase * (0.55 + 0.65 * totalDepth));
         if (snowCover <= 0.006) {
             discard;
         }
 
-        // Compute undulating drift slope normal analytically via finite difference
-        float eps = 0.08;
-        float hX = fbm3((wp + vec2(eps, 0.0)) * 0.24 + vec2(4.1, 9.2));
-        float hZ = fbm3((wp + vec2(0.0, eps)) * 0.24 + vec2(4.1, 9.2));
-        vec2 slope = vec2(hX - nBroad, hZ - nBroad) * (2.6 * coverage);
+        // Expressive analytical slope normal of the 3D snowdrift so every mound has clear sunlit & shaded sides!
+        float eps = 0.075;
+        float hX = snowDriftShape(wp + vec2(eps, 0.0));
+        float hZ = snowDriftShape(wp + vec2(0.0, eps));
+        float slopeScale = (1.25 * coverage * (0.35 + 0.65 * edgeSupport) + wallBank * 0.45);
+        vec2 slope = vec2(hX - driftH, hZ - driftH) / eps * slopeScale;
 
-        // ---- Evaluate interactive carved footprints & snow rims from Trails UBO! ----
-        float cavity = 0.0;     // 1.0 inside stepped footprint cavity
-        float rimBump = 0.0;    // raised displaced snow lip around footprint
+        // ---- Evaluate crisp square Minecraft-style footprints from Trails UBO! ----
+        float cavity = 0.0;     // 1.0 inside pressed square footprint
+        float rimBump = 0.0;    // subtle pushed-out snow rim around square edge
         vec2 printGrad = vec2(0.0);
 
         if (doFootprints) {
@@ -253,28 +287,28 @@ void main() {
                 if (i >= tCount) break;
                 vec4 tp = TrailPos[i];
                 vec3 d = vLocalPos - tp.xyz;
-                if (abs(d.y) > 0.75) continue;
+                if (abs(d.y) > 0.95) continue;
                 float r2 = dot(d.xz, d.xz);
-                if (r2 > 0.64) continue;
+                if (r2 > 0.56) continue;
 
                 vec4 tm = TrailMeta[i];
-                // Fresh snow slowly refills footprints over 14..24 seconds!
-                float refill = 1.0 - smoothstep(12.0, 24.0, tp.w);
+                // Fresh snow gradually refills footprints over 16..28 seconds
+                float refill = 1.0 - smoothstep(16.0, 28.0, tp.w);
                 if (refill <= 0.01) continue;
 
                 bool stomp = (tm.w > 1.5);
-                float sdf = bootPrintSdf(d.xz, tm.xy, tm.z, stomp);
+                vec2 edgeNormal;
+                float sdf = mcSquarePrintSdf(d.xz, tm.xy, tm.z, stomp, edgeNormal);
 
-                // Crisp recessed boot cavity (< 0) with soft sloped snow walls
-                float dep = smoothstep(0.045, -0.045, sdf) * refill * min(tm.w, 1.35);
-                // Slightly raised pillowy snow ridge pushed outward right around the footprint!
-                float rim = exp(-pow((sdf - 0.055) * 14.0, 2.0)) * refill * 0.75;
+                // Crisp square depression (sharp Minecraft edges, not blurry blobs!)
+                float dep = smoothstep(0.016, -0.014, sdf) * refill * min(tm.w, 1.35);
+                // Thin crisp displaced snow ridge right outside the square border
+                float rim = exp(-pow((sdf - 0.026) * 32.0, 2.0)) * refill * 0.65;
 
                 if (dep > 0.005 || rim > 0.005) {
-                    vec2 outDir = d.xz / max(sqrt(r2), 0.001);
-                    // Wall normal leans inward at cavity edge, outward at pushed snow rim
-                    float wallEdge = exp(-sdf * sdf * 420.0) * refill;
-                    printGrad += outDir * (wallEdge * 1.15 - rim * 0.35);
+                    // Square cavity wall tilts cleanly along the exact side normal of the square
+                    float wallEdge = exp(-sdf * sdf * 1400.0) * refill;
+                    printGrad += edgeNormal * (wallEdge * 1.45 - rim * 0.40);
                 }
 
                 cavity = max(cavity, clamp(dep, 0.0, 1.0));
@@ -282,51 +316,62 @@ void main() {
             }
         }
 
-        // Micro grainy snow surface normal + drift slope + footprint cavity walls
-        vec2 microN = (vec2(vnoise(wp * 14.0), vnoise(wp * 14.0 + 19.1)) - 0.5) * 0.14;
+        // Subtle Minecraft 16x16 pixel snow grain + fine powder variation
+        vec2 pxCoord = floor(wp * 16.0);
+        float pxGrain = (hash12(pxCoord) - 0.5) * 0.065;
+        float nMicro = vnoise(wp * 9.0);
+        vec2 microN = (vec2(vnoise(wp * 12.0), vnoise(wp * 12.0 + 19.1)) - 0.5) * 0.12;
         vec3 N = normalize(vec3(-(slope.x + printGrad.x + microN.x), 1.0, -(slope.y + printGrad.y + microN.y)));
 
-        // ---- Rich Winter Snow Shading (Bright Fresh Drifts + Cool Icy-Blue Footprint Shadows!) ----
-        float ndotl = clamp(dot(N, L) * 0.55 + 0.45, 0.0, 1.0);
-        float skyFactor = mix(0.24, 1.0, skyLight) * mix(0.32, 1.0, day);
+        // ---- Sculpted 3D Snowdrift Lighting (Never blown-out flat white!) ----
+        // Use a slightly lower winter sun elevation so drift mounds always show crisp sunlit crests & cool blue shaded slopes!
+        vec3 winterL = normalize(vec3(L.x + 0.35, clamp(L.y * 0.52, 0.26, 0.62), L.z + 0.25));
+        float ndotl = clamp(dot(N, winterL) * 0.60 + 0.42, 0.0, 1.0);
+        float crestHeight = clamp(vSnowLift * 3.1, 0.0, 1.0);
+        float valleyAO = mix(0.84, 1.04, crestHeight);
+        float skyFactor = mix(0.26, 1.0, skyLight) * mix(0.34, 1.0, day);
 
-        // Fresh powdery sunlit snow vs cool icy-blue ambient shadow snow
+        // Bright fresh white-cream sunlit crests vs crisp winter icy-blue shadow slopes & troughs
         vec3 snowLightCol  = mix(vec3(0.46, 0.56, 0.74), vec3(0.95, 0.97, 1.00), day);
-        vec3 snowShadowCol = mix(vec3(0.18, 0.24, 0.38), vec3(0.68, 0.78, 0.92), day);
-        vec3 snowCol = mix(snowShadowCol, snowLightCol, ndotl * 0.78 + nMicro * 0.12 + rimBump * 0.16);
-        snowCol *= mix(0.32, 1.04, skyFactor);
+        vec3 snowShadowCol = mix(vec3(0.15, 0.21, 0.35), vec3(0.56, 0.69, 0.87), day);
+        float shadeMix = clamp(ndotl * 0.70 + crestHeight * 0.18 - (1.0 - crestHeight) * 0.10 + nMicro * 0.06 + pxGrain + rimBump * 0.14, 0.0, 1.0);
+        vec3 snowCol = mix(snowShadowCol, snowLightCol, shadeMix);
+        snowCol *= mix(0.36, 1.01, skyFactor) * valleyAO;
 
-        // Inside trampled footprint: noticeably deeper cool icy-blue compacted snow shadow!
-        vec3 pressedCol = mix(vec3(0.12, 0.17, 0.28), vec3(0.50, 0.62, 0.78), day) * mix(0.35, 1.0, skyFactor);
-        // Very slightly reveal the underlying ground tint in deep stomp footprints for extra realism
-        vec3 underGround = texture(Sampler0, screenUV).rgb;
-        pressedCol = mix(pressedCol, underGround * 0.75 + pressedCol * 0.35, cavity * 0.22);
-        snowCol = mix(snowCol, pressedCol, cavity * 0.76);
+        // Soft powdery rim highlight along drift crests
+        float fres = pow(1.0 - clamp(dot(N, V), 0.0, 1.0), 3.2);
+        snowCol += snowLightCol * fres * 0.07 * crestHeight * skyFactor * (1.0 - cavity);
 
-        // Raised rim catches extra frosty rim-light so every single pressed footprint pops cleanly!
-        snowCol += snowLightCol * rimBump * 0.14 * skyFactor;
+        // Inside square Minecraft footprint: clean deeper compacted icy-blue shadow cavity
+        vec3 pressedCol = mix(vec3(0.10, 0.15, 0.27), vec3(0.42, 0.56, 0.76), day) * mix(0.36, 1.0, skyFactor);
+        pressedCol *= mix(0.94, 0.78, crestHeight);
+        pressedCol += vec3(pxGrain * 0.45);
+        snowCol = mix(snowCol, pressedCol, cavity * 0.85);
 
-        // Warm cozy torch / lantern glow on snowdrifts at night!
+        // Subtle bright frosty lip right around the square footprint edge
+        snowCol += snowLightCol * rimBump * 0.15 * skyFactor;
+
+        // Warm cozy torch / lantern glow on snowdrifts at night
         if (blockLight > 0.05) {
             float b2 = blockLight * blockLight;
-            vec3 warmSnow = vec3(1.0, 0.80, 0.52) * b2 * (0.72 - cavity * 0.25);
+            vec3 warmSnow = vec3(1.0, 0.80, 0.52) * b2 * (0.70 - cavity * 0.28);
             snowCol += warmSnow;
         }
 
-        // Sparkling ice-crystal micro-glints on undisturbed fresh snow!
+        // Sparkling ice-crystal micro-glints on undisturbed snowdrifts
         vec2 glintCell = floor(wp * 16.0);
         vec2 gRnd = hash22(glintCell);
         vec3 sparkN = normalize(vec3((gRnd.x - 0.5) * 0.9, 1.0, (gRnd.y - 0.5) * 0.9));
         float sparkle = pow(max(dot(sparkN, normalize(L + V)), 0.0), 110.0)
                       * step(0.84, hash12(glintCell + vec2(3.7, 1.9)))
-                      * (1.0 - cavity * 0.85);
+                      * (1.0 - cavity * 0.90);
         snowCol += vec3(0.95, 0.98, 1.0) * sparkle * (0.45 * skyFactor + 0.55 * blockLight);
 
         // Subtle atmospheric horizon fog blend
-        float fogT = smoothstep(maxRadius * 0.52, maxRadius, dist) * 0.35;
+        float fogT = smoothstep(maxRadius * 0.54, maxRadius, dist) * 0.35;
         snowCol = mix(snowCol, FogColor.rgb, fogT);
 
-        float alpha = clamp(snowCover * distFade * globalFade, 0.0, 0.97);
+        float alpha = clamp(snowCover * distFade * globalFade, 0.0, 0.98);
         if (alpha <= 0.005) {
             discard;
         }
@@ -370,10 +415,11 @@ void main() {
             float age = tp.w;
             float wetLife = 1.0 - smoothstep(3.5, 9.0, age);
 
-            // 1. Wet boot-print impression on damp ground/stone
+            // 1. Wet square Minecraft footprint impression on damp ground/stone
             if (r2 < 0.25 && wetLife > 0.01) {
-                float sdf = bootPrintSdf(d.xz, tm.xy, tm.z, tm.w > 1.5);
-                float mark = smoothstep(0.025, -0.02, sdf) * wetLife;
+                vec2 unusedNormal;
+                float sdf = mcSquarePrintSdf(d.xz, tm.xy, tm.z, tm.w > 1.5, unusedNormal);
+                float mark = smoothstep(0.016, -0.014, sdf) * wetLife;
                 footPrintWet = max(footPrintWet, mark);
             }
 

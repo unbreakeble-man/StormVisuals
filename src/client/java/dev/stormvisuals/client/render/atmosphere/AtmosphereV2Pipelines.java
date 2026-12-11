@@ -257,7 +257,11 @@ public final class AtmosphereV2Pipelines {
 
 	private static boolean tryCompile(RenderPipeline candidate, ShaderSource source) {
 		try {
-			CompiledRenderPipeline compiled = RenderSystem.getDevice().precompilePipeline(candidate, source);
+			var device = RenderSystem.getDevice();
+			if (device == null) {
+				return false;
+			}
+			CompiledRenderPipeline compiled = device.precompilePipeline(candidate, source);
 			return compiled != null && compiled.isValid();
 		} catch (Throwable t) {
 			StormVisualsClient.LOGGER.error("[Atmosphere v2] Shader compile exception for {}", candidate.getLocation(), t);

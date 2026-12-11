@@ -88,8 +88,12 @@ public final class HudMetaballConnector {
 			if (st.width <= 1f || st.height <= 1f || !settings.isConnectAllowed(st.key())) {
 				continue;
 			}
+			float widgetAlpha = HudAnimManager.getWidgetAlpha(st.key());
+			if (widgetAlpha <= 0.02f) {
+				continue;
+			}
 			float radius = defaultRadiusFor(st, d);
-			nodes.add(new Node(st.key(), st.renderX, st.renderY, st.width, st.height, radius, 1f));
+			nodes.add(new Node(st.key(), st.renderX, st.renderY, st.width, st.height, radius, widgetAlpha));
 		}
 		for (Node extra : this.prevExtraNodes) {
 			if (settings.isConnectAllowed(extra.key)) {

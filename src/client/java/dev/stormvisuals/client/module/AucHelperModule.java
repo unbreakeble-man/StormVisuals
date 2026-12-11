@@ -214,7 +214,9 @@ public final class AucHelperModule {
 			return false;
 		}
 		String name = m.getName();
-		return "AucHelper".equalsIgnoreCase(name) || "AncientDebris".equalsIgnoreCase(name);
+		return "AucHelper".equalsIgnoreCase(name)
+			|| "AncientDebris".equalsIgnoreCase(name)
+			|| "FakePlayer".equalsIgnoreCase(name);
 	}
 
 	private static List<Component> collectLines(ItemStack stack, Minecraft mc) {
@@ -238,16 +240,23 @@ public final class AucHelperModule {
 	}
 
 	/**
-	 * Извлекает цену из описания (lore/tooltip) предмета по строке с "цена:".
-	 * Возвращает Long.MAX_VALUE, если цена не найдена.
+	 * Извлекает цену из описания (lore/tooltip) предмета, ТОЛЬКО если это:
+	 * 1) Активный товар аукциона ("Нажмите, чтобы купить", "Цена:", "Продавец:", "Истекает:"), ИЛИ
+	 * 2) Купленный/убранный товар аукциона ("Причина:", "Товар:", "Цена:", "Продавец:") —
+	 *    тогда он сохраняет свою цену и остаётся на том же месте, не падая вниз.
 	 */
 	private static long extractPrice(ItemStack stack, Minecraft mc) {
 		if (stack == null || stack.isEmpty()) {
 			return Long.MAX_VALUE;
 		}
 		List<Component> lines = collectLines(stack, mc);
-		boolean looksLikeAuctionItem = false;
-		long fallbackDollarPrice = Long.MAX_VALUE;
+		boolean hasClickToBuy = false;
+		boolean hasPrice = false;
+		boolean hasSeller = false;
+		boolean hasExpires = false;
+		boolean hasReason = false;
+		boolean hasItemLabel = false;
+		long parsedPrice = Long.MAX_VALUE;
 
 		for (Component line : lines) {
 			String raw = line.getString();
@@ -257,42 +266,38 @@ public final class AucHelperModule {
 			String clean = COLOR_CODE_PATTERN.matcher(raw).replaceAll("");
 			String lower = normalizeHomoglyphs(clean.toLowerCase(Locale.ROOT));
 
-			if (lower.contains("продавец") || lower.contains("истекает") || lower.contains("купить")) {
-				looksLikeAuctionItem = true;
+			if (lower.contains("нажмите, чтобы купить") || lower.contains("чтобы купить")) {
+				hasClickToBuy = true;
+			}
+			if (lower.contains("продавец:")) {
+				hasSeller = true;
+			}
+			if (lower.contains("истекает:")) {
+				hasExpires = true;
+			}
+			if (lower.contains("причина:")) {
+				hasReason = true;
+			}
+			if (lower.contains("товар:")) {
+				hasItemLabel = true;
 			}
 
 			int idx = lower.indexOf("цена:");
-			int keyLen = "цена:".length();
-			if (idx < 0) {
-				idx = lower.indexOf("цена ");
-				keyLen = "цена ".length();
-			}
-			if (idx < 0) {
-				idx = lower.indexOf("цена");
-				keyLen = "цена".length();
-			}
-			if (idx < 0) {
-				idx = lower.indexOf("price:");
-				keyLen = "price:".length();
-			}
 			if (idx >= 0) {
-				String after = clean.substring(idx + keyLen);
-				long parsed = parseDigitsAsPrice(after);
-				if (parsed >= 0L) {
-					return parsed;
-				}
-			}
-
-			// Фолбэк: строка с "$" и суммой (например "$ ... $4,599,999")
-			int dollar = clean.lastIndexOf('$');
-			if (dollar >= 0 && dollar + 1 < clean.length()) {
-				long parsed = parseDigitsAsPrice(clean.substring(dollar + 1));
-				if (parsed > 0L && fallbackDollarPrice == Long.MAX_VALUE) {
-					fallbackDollarPrice = parsed;
+				hasPrice = true;
+				if (parsedPrice == Long.MAX_VALUE) {
+					String after = clean.substring(idx + "цена:".length());
+					long parsed = parseDigitsAsPrice(after);
+					if (parsed >= 0L) {
+						parsedPrice = parsed;
+					}
 				}
 			}
 		}
-		return looksLikeAuctionItem ? fallbackDollarPrice : Long.MAX_VALUE;
+
+		boolean isActiveLot = hasClickToBuy && hasPrice && hasSeller && hasExpires;
+		boolean isSoldOrRemovedLot = hasReason && hasItemLabel && hasPrice && hasSeller;
+		return (isActiveLot || isSoldOrRemovedLot) ? parsedPrice : Long.MAX_VALUE;
 	}
 
 	private static String normalizeHomoglyphs(String s) {

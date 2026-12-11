@@ -389,6 +389,10 @@ public final class ShapeBuilder {
 		System.arraycopy(this.params, 0, buf, 56, 16);
 
 		ShapeDataAtlas atlas = ShapeDataAtlas.getInstance();
+		var textureSetup = atlas.getTextureSetup();
+		if (textureSetup == null) {
+			return;
+		}
 		int shapeIndex = atlas.appendShape(buf);
 		if (shapeIndex < 0) {
 			return;
@@ -432,7 +436,7 @@ public final class ShapeBuilder {
 
 		access.stormvisuals$submitElement(new SdfShapeRenderState(
 			StormRenderPipelines.SDF_SHAPE,
-			atlas.getTextureSetup(),
+			textureSetup,
 			new Matrix3x2f(graphics.pose()),
 			qx0, qy0, qx1, qy1,
 			u0, v0, u1, v1,

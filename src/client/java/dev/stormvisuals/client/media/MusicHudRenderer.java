@@ -7,9 +7,11 @@ import dev.stormvisuals.client.gui.GuiTheme;
 import dev.stormvisuals.client.gui.RollingNumberText;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.DesignConfig;
+import dev.stormvisuals.client.hud.HudAnimManager;
 import dev.stormvisuals.client.hud.HudDragManager;
 import dev.stormvisuals.client.hud.HudDragManager.HudWidgetId;
 import dev.stormvisuals.client.hud.HudDragManager.WidgetState;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
 import dev.stormvisuals.client.render.font.MsdfFont;
@@ -100,17 +102,26 @@ public final class MusicHudRenderer {
 		GuiTheme theme, ThemeManager tm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt
 	) {
+		boolean moduleEnabled = dev.stormvisuals.client.showcase.ShowcaseState.get().hudOverlayEnabled
+			&& dev.stormvisuals.client.module.ModuleManager.get().musicHud().isEnabled();
+		if (!moduleEnabled && fadeAnim <= 0.015f) {
+			HudAnimManager.setWidgetAlpha("MUSIC_HUD", 0f);
+			controlsVisible = false;
+			seekBarInteractive = false;
+			return;
+		}
 		SystemMediaTracker tracker = SystemMediaTracker.get();
-		if (!tracker.isRunning()) {
+		if (moduleEnabled && !tracker.isRunning()) {
 			tracker.start();
 		}
 
 		MediaSessionInfo info = tracker.getCurrent();
 		boolean chatOpen = mc.gui.screen() instanceof ChatScreen;
 		boolean hasTrack = info.hasTrack();
-		boolean shouldShow = hasTrack || chatOpen;
+		boolean shouldShow = moduleEnabled && (hasTrack || chatOpen);
 
 		fadeAnim = AnimUtil.damp(fadeAnim, shouldShow ? 1f : 0f, shouldShow ? 12f : 14f, dt);
+		HudAnimManager.setWidgetAlpha("MUSIC_HUD", fadeAnim);
 		if (fadeAnim <= 0.02f) {
 			controlsVisible = false;
 			seekBarInteractive = false;
@@ -121,10 +132,10 @@ public final class MusicHudRenderer {
 		if (info != lastInfoRef) {
 			lastInfoRef = info;
 			cachedDurationMs = info.durationMs();
-			cachedTitle = hasTrack ? info.title() : "Нет музыки";
+			cachedTitle = hasTrack ? info.title() : StormLang.t("music.none");
 			cachedArtist = hasTrack
 				? (info.artist().isBlank() ? info.appName() : info.artist())
-				: "Spotify / браузер";
+				: StormLang.t("music.source");
 
 			String id = hasTrack ? info.trackKey() : "";
 			if (!id.equals(lastTrackIdentity)) {
@@ -235,8 +246,10 @@ public final class MusicHudRenderer {
 			float rightEdge = x + w - 6.0f;
 
 			// Tight Title & Artist (slightly larger typography)
-			drawSmoothMarquee(graphics, MsdfFonts.SEMIBOLD, cachedTitle, tx, y + 4.2f, 7.3f, COL_TITLE.mulAlpha(alpha).toArgb(), tx, rightEdge);
-			drawSmoothMarquee(graphics, MsdfFonts.MEDIUM, cachedArtist, tx, y + 13.0f, 6.0f, COL_ARTIST.mulAlpha(alpha).toArgb(), tx, rightEdge);
+			String shownTitle = hasTrack ? cachedTitle : StormLang.t("music.none");
+			String shownArtist = hasTrack ? cachedArtist : StormLang.t("music.source");
+			drawSmoothMarquee(graphics, MsdfFonts.SEMIBOLD, shownTitle, tx, y + 4.2f, 7.3f, COL_TITLE.mulAlpha(alpha).toArgb(), tx, rightEdge);
+			drawSmoothMarquee(graphics, MsdfFonts.MEDIUM, shownArtist, tx, y + 13.0f, 6.0f, COL_ARTIST.mulAlpha(alpha).toArgb(), tx, rightEdge);
 
 			// Inline Timeline Row: [current] [sleek pill seek bar, NO dot] [duration]
 			float barCy = y + 25.4f;

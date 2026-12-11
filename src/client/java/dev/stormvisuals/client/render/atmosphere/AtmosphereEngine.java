@@ -151,7 +151,8 @@ public final class AtmosphereEngine {
 		GpuTexture colorTex = target.getColorTexture();
 		GpuTextureView colorView = target.getColorTextureView();
 		GpuTextureView depthView = target.getDepthTextureView();
-		if (colorTex == null || colorView == null || depthView == null) {
+		if (colorTex == null || colorView == null || depthView == null
+			|| colorTex.isClosed() || colorView.isClosed() || depthView.isClosed()) {
 			return;
 		}
 
@@ -332,7 +333,7 @@ public final class AtmosphereEngine {
 		// =====================================================================
 		// PASS 2: GROUND LAYER (Puddles + Reflections + Footprints OR 3D Snowdrifts!)
 		// =====================================================================
-		if (doGround && GROUND_MESH.getVertexCount() > 0) {
+		if (doGround && GROUND_MESH.getVertexCount() > 0 && (colorTex.usage() & GpuTexture.USAGE_COPY_SRC) != 0) {
 			GpuBuffer groundVb = GROUND_MESH.syncGpuBuffer(encoder);
 			if (groundVb != null) {
 				ensureSceneCopy(colorTex, target.width, target.height);

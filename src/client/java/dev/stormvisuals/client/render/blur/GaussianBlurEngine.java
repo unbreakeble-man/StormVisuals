@@ -56,16 +56,32 @@ public final class GaussianBlurEngine {
 		return INSTANCE;
 	}
 
-	private void ensureBuffers(int fullWidth, int fullHeight) {
+	private boolean ensureBuffers(int fullWidth, int fullHeight) {
 		int blurWidth = Math.max(1, fullWidth / 4);
 		int blurHeight = Math.max(1, fullHeight / 4);
 
-		if (this.pingTex != null && !this.pingTex.isClosed() && this.cachedW == blurWidth && this.cachedH == blurHeight) {
-			return;
+		TextureSetup atlasSetup = ShapeDataAtlas.getInstance().getTextureSetup();
+		if (atlasSetup == null || atlasSetup.texure0() == null || atlasSetup.texure0().isClosed()) {
+			return false;
+		}
+
+		if (this.pingTex != null && !this.pingTex.isClosed()
+			&& this.pongTex != null && !this.pongTex.isClosed()
+			&& this.cachedW == blurWidth && this.cachedH == blurHeight) {
+			if (this.compositeSetup == null || this.compositeSetup.texure1() != atlasSetup.texure0()) {
+				this.compositeSetup = TextureSetup.doubleTexture(
+					this.pongView, this.linearSampler,
+					atlasSetup.texure0(), atlasSetup.sampler0()
+				);
+			}
+			return true;
 		}
 		releaseTextures();
 
 		GpuDevice device = RenderSystem.getDevice();
+		if (device == null) {
+			return false;
+		}
 		int usage = GpuTexture.USAGE_RENDER_ATTACHMENT | GpuTexture.USAGE_TEXTURE_BINDING;
 		this.pingTex = device.createTexture(() -> "StormVisuals Blur Ping", usage, GpuFormat.RGBA8_UNORM, blurWidth, blurHeight, 1, 1);
 		this.pingView = device.createTextureView(this.pingTex);
@@ -83,13 +99,13 @@ public final class GaussianBlurEngine {
 			);
 		}
 
-		TextureSetup atlasSetup = ShapeDataAtlas.getInstance().getTextureSetup();
 		this.compositeSetup = TextureSetup.doubleTexture(
 			this.pongView, this.linearSampler,
 			atlasSetup.texure0(), atlasSetup.sampler0()
 		);
 		this.cachedW = blurWidth;
 		this.cachedH = blurHeight;
+		return true;
 	}
 
 	/**
@@ -109,7 +125,9 @@ public final class GaussianBlurEngine {
 		if (mainTarget == null || mainTarget.width <= 0 || mainTarget.height <= 0) {
 			return;
 		}
-		ensureBuffers(mainTarget.width, mainTarget.height);
+		if (!ensureBuffers(mainTarget.width, mainTarget.height)) {
+			return;
+		}
 
 		float[] buf = new float[ShapeDataAtlas.FLOATS_PER_SHAPE];
 		buf[0] = width;
@@ -123,11 +141,30 @@ public final class GaussianBlurEngine {
 		buf[10] = tintColor.b();
 		buf[11] = tintColor.a();
 
+		Minecraft mc = Minecraft.getInstance();
+		boolean menuSmoke = mc.level == null && mc.gui != null
+			&& (mc.gui.screen() instanceof dev.stormvisuals.client.gui.menu.StormMainMenuScreen
+				|| mc.gui.screen() instanceof dev.stormvisuals.client.alt.AltManagerScreen);
+		if (menuSmoke) {
+			long loopNanos = 240_000_000_000L;
+			float phase = (float) (Math.floorMod(System.nanoTime(), loopNanos) / (double) loopNanos);
+			var window = mc.getWindow();
+			float guiW = Math.max(1f, window.getGuiScaledWidth());
+			float guiH = Math.max(1f, window.getGuiScaledHeight());
+			buf[2] = 4.0f; // MENU_SMOKE_BLUR mode in rounded_blur.fsh
+			buf[3] = phase;
+			buf[12] = x / guiW;
+			buf[13] = y / guiH;
+			buf[14] = width / guiW;
+			buf[15] = height / guiH;
+		}
+
 		int shapeIndex = ShapeDataAtlas.getInstance().appendShape(buf);
 		if (shapeIndex < 0) {
 			return;
 		}
-		this.requestedThisFrame = true;
+		// The menu shader samples the procedural smoke directly, without a world blur pass.
+		if (!menuSmoke) this.requestedThisFrame = true;
 
 		float pad = 1.5f;
 		StormGuiGraphicsAccess access = (StormGuiGraphicsAccess) graphics;
@@ -166,7 +203,9 @@ public final class GaussianBlurEngine {
 		if (mainTarget == null || mainTarget.width <= 0 || mainTarget.height <= 0) {
 			return;
 		}
-		ensureBuffers(mainTarget.width, mainTarget.height);
+		if (!ensureBuffers(mainTarget.width, mainTarget.height)) {
+			return;
+		}
 
 		float minX = Math.min(ax, bx) - 2f;
 		float minY = Math.min(ay, by) - 2f;
@@ -275,12 +314,15 @@ public final class GaussianBlurEngine {
 		buf[14] = u1;
 		buf[15] = v1;
 
+		TextureSetup atlasSetup = ShapeDataAtlas.getInstance().getTextureSetup();
+		if (atlasSetup == null || atlasSetup.texure0() == null || atlasSetup.texure0().isClosed()) {
+			return;
+		}
 		int shapeIndex = ShapeDataAtlas.getInstance().appendShape(buf);
 		if (shapeIndex < 0) {
 			return;
 		}
 
-		TextureSetup atlasSetup = ShapeDataAtlas.getInstance().getTextureSetup();
 		TextureSetup texSetup = TextureSetup.doubleTexture(
 			tex.getTextureView(), this.nearestSampler,
 			atlasSetup.texure0(), atlasSetup.sampler0()
@@ -315,11 +357,19 @@ public final class GaussianBlurEngine {
 			return;
 		}
 		// HUD caching can redirect the getter to an empty UI target while drawing.
-		GpuTextureView worldView = ((RenderTargetAccessor) mainTarget).stormvisuals$getColorTextureView();
+		GpuTextureView worldView = null;
+		if (mainTarget instanceof RenderTargetAccessor accessor) {
+			worldView = accessor.stormvisuals$getColorTextureView();
+		}
 		if (worldView == null) {
+			worldView = mainTarget.getColorTextureView();
+		}
+		if (worldView == null || worldView.isClosed()) {
 			return;
 		}
-		ensureBuffers(mainTarget.width, mainTarget.height);
+		if (!ensureBuffers(mainTarget.width, mainTarget.height)) {
+			return;
+		}
 
 		CommandEncoder encoder = RenderSystem.getDevice().createCommandEncoder();
 

@@ -4,6 +4,7 @@ import dev.stormvisuals.client.gui.AnimUtil;
 import dev.stormvisuals.client.gui.GuiTheme;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.DesignConfig;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
 import dev.stormvisuals.client.render.font.MsdfFonts;
@@ -195,7 +196,7 @@ public final class HudWidgetSettings {
 		int labelCol = withAlpha(0xFFEFF4FC, alpha);
 		float labelSize = 6.6f;
 		float labelY = rowY + (ROW_H - MsdfFonts.MEDIUM.capHeight(labelSize)) * 0.5f - 0.2f;
-		MsdfFonts.MEDIUM.draw(graphics, "Разрешить соединение", drawX + PAD_X, labelY, labelSize, labelCol);
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.t("hud.allow_connect"), drawX + PAD_X, labelY, labelSize, labelCol);
 
 		// Status badge on the right: green checkmark or red cross
 		boolean allowed = isConnectAllowed(key);
@@ -245,21 +246,7 @@ public final class HudWidgetSettings {
 	}
 
 	private static String prettyWidgetName(String key) {
-		return switch (key) {
-			case "WATERMARK" -> "Watermark";
-			case "ARRAYLIST" -> "ArrayList";
-			case "KEYSTROKES" -> "Keystrokes";
-			case "TARGET_HUD" -> "TargetHUD";
-			case "MUSIC_HUD" -> "MusicHUD";
-			case "COORDS_HUD" -> "Coords";
-			case "BPS_HUD" -> "BPS";
-			case "POTIONS" -> "Potions";
-			case "COOLDOWNS" -> "Cooldowns";
-			case "HOTKEYS" -> "Hotkeys";
-			case "NOTIFICATIONS" -> "Notifications";
-			case "BOSS_BAR" -> "BossBar";
-			default -> key;
-		};
+		return StormLang.widgetName(key, key);
 	}
 
 	private static int withAlpha(int argb, float alpha) {

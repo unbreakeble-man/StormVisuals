@@ -7,9 +7,8 @@ import dev.stormvisuals.client.alt.AltManager;
 import dev.stormvisuals.client.alt.AltManagerScreen;
 import dev.stormvisuals.client.config.ClientConfig;
 import dev.stormvisuals.client.gui.StormClickGuiScreen;
+import dev.stormvisuals.client.gui.menu.MenuRedirectHandler;
 import dev.stormvisuals.client.gui.menu.StormMainMenuScreen;
-import dev.stormvisuals.client.gui.menu.StormServerListScreen;
-import dev.stormvisuals.client.gui.menu.StormSettingsScreen;
 import dev.stormvisuals.client.hotswap.DesignConfig;
 import dev.stormvisuals.client.hotswap.LiveAssetReloader;
 import dev.stormvisuals.client.hotswap.SafeRenderGuard;
@@ -36,12 +35,6 @@ import net.fabricmc.fabric.api.client.screen.v1.ScreenEvents;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.client.KeyMapping;
 import net.minecraft.client.Minecraft;
-import net.minecraft.client.gui.components.Button;
-import net.minecraft.client.gui.screens.PauseScreen;
-import net.minecraft.client.gui.screens.TitleScreen;
-import net.minecraft.client.gui.screens.multiplayer.JoinMultiplayerScreen;
-import net.minecraft.client.gui.screens.multiplayer.SafetyScreen;
-import net.minecraft.client.gui.screens.options.OptionsScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import org.lwjgl.glfw.GLFW;
@@ -102,24 +95,7 @@ public final class StormVisualsClient implements ClientModInitializer {
 		ClientTickEvents.END_CLIENT_TICK.register(client -> {
 			if (!pipelinePrecompileLogged && client.gui.overlay() == null) {
 				pipelinePrecompileLogged = true;
-				CompiledRenderPipeline sdfCompiled = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.SDF_SHAPE);
-				CompiledRenderPipeline textCompiled = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.MTSDF_TEXT);
-				CompiledRenderPipeline iconCompiled = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.PNG_ICON);
-				CompiledRenderPipeline blurH = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.GAUSSIAN_BLUR_H);
-				CompiledRenderPipeline blurV = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.GAUSSIAN_BLUR_V);
-				CompiledRenderPipeline roundedBlur = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.ROUNDED_BLUR);
-				CompiledRenderPipeline motionBlur = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.MOTION_BLUR);
-				CompiledRenderPipeline menuBg = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.getMenuBg());
-				CompiledRenderPipeline worldGlow = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.WORLD_GLOW);
-				CompiledRenderPipeline worldCrystal = RenderSystem.getDevice().precompilePipeline(StormRenderPipelines.WORLD_CRYSTAL);
-				boolean blurOk = blurH.isValid() && blurV.isValid() && roundedBlur.isValid();
-				ShapeDataAtlas.getInstance().getTextureSetup();
-				MsdfFonts.preloadAll();
-				int iconCount = Icons.preloadAll();
-				LOGGER.info(
-					"StormVisuals GLSL pipelines precompiled: sdf={}, mtsdfText={}, pngIcon={}, blur={}, motionBlur={}, menuBg={}, worldGlow={}, worldCrystal={} ({} icons loaded)",
-					sdfCompiled.isValid(), textCompiled.isValid(), iconCompiled.isValid(), blurOk, motionBlur.isValid(), menuBg.isValid(), worldGlow.isValid(), worldCrystal.isValid(), iconCount
-				);
+				SafeRenderGuard.run("PipelinePrecompile", StormVisualsClient::precompilePipelinesAndAssets);
 			}
 			while (openClickGuiKey.consumeClick()) {
 				client.gui.setScreen(new StormClickGuiScreen(client.gui.screen()));
@@ -149,52 +125,10 @@ public final class StormVisualsClient implements ClientModInitializer {
 			StormHudOverlay::render
 		);
 
-		// Seamless redirect fallback + quick-access buttons on PauseScreen
-		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) -> {
-			if (screen instanceof TitleScreen) {
-				client.execute(() -> {
-					if (client.gui.screen() instanceof TitleScreen) {
-						client.gui.setScreen(new StormMainMenuScreen());
-					}
-				});
-				return;
-			}
-			if (screen instanceof JoinMultiplayerScreen || screen instanceof SafetyScreen) {
-				client.execute(() -> {
-					if (client.gui.screen() instanceof JoinMultiplayerScreen || client.gui.screen() instanceof SafetyScreen) {
-						client.gui.setScreen(new StormServerListScreen(new StormMainMenuScreen()));
-					}
-				});
-				return;
-			}
-			if (screen instanceof OptionsScreen && screen != StormSettingsScreen.allowedVanillaScreen) {
-				client.execute(() -> {
-					if (client.gui.screen() == screen) {
-						client.gui.setScreen(new StormSettingsScreen(client.level == null ? new StormMainMenuScreen() : null));
-					}
-				});
-				return;
-			}
-			if (screen instanceof PauseScreen) {
-				var widgets = Screens.getWidgets(screen);
-				widgets.add(
-					Button.builder(
-							Component.literal("ClickGUI"),
-							btn -> client.gui.setScreen(new StormClickGuiScreen(screen))
-						)
-						.bounds(scaledWidth - 178, 8, 76, 20)
-						.build()
-				);
-				widgets.add(
-					Button.builder(
-							Component.literal("GLSL Studio"),
-							btn -> client.gui.setScreen(new StormShowcaseScreen(screen))
-						)
-						.bounds(scaledWidth - 98, 8, 90, 20)
-						.build()
-				);
-			}
-		});
+		// Seamless redirect fallback (only TitleScreen -> StormMainMenuScreen; server list, options & mods stay vanilla)
+		ScreenEvents.AFTER_INIT.register((client, screen, scaledWidth, scaledHeight) ->
+			MenuRedirectHandler.onScreenAfterInit(client, screen)
+		);
 
 		// Client commands: /stormvisuals (or /sv), /sv studio, /sv hud
 		ClientCommandRegistrationCallback.EVENT.register((dispatcher, registryAccess) -> {
@@ -245,5 +179,78 @@ public final class StormVisualsClient implements ClientModInitializer {
 		});
 
 		LOGGER.info("StormVisuals 26.2 ready! Right Shift = ClickGUI | Right Ctrl = GLSL Studio.");
+	}
+
+	private static void precompilePipelinesAndAssets() {
+		var device = RenderSystem.getDevice();
+		if (device == null) {
+			LOGGER.warn("StormVisuals: RenderSystem.getDevice() returned null during pipeline precompile.");
+			return;
+		}
+		String backendName = "unknown";
+		String driverInfo = "unknown";
+		boolean zZeroToOne = true;
+		int maxAniso = 1;
+		try {
+			var info = device.getDeviceInfo();
+			if (info != null) {
+				backendName = info.backendName();
+				driverInfo = info.driverInfo();
+				zZeroToOne = info.isZZeroToOne();
+				if (info.limits() != null) {
+					maxAniso = info.limits().maxAnisotropy();
+				}
+			}
+		} catch (Throwable ignored) {
+		}
+
+		boolean sdfOk = precompileSafe(device, StormRenderPipelines.SDF_SHAPE);
+		boolean textOk = precompileSafe(device, StormRenderPipelines.MTSDF_TEXT);
+		boolean iconOk = precompileSafe(device, StormRenderPipelines.PNG_ICON);
+		boolean blurH = precompileSafe(device, StormRenderPipelines.GAUSSIAN_BLUR_H);
+		boolean blurV = precompileSafe(device, StormRenderPipelines.GAUSSIAN_BLUR_V);
+		boolean roundedBlur = precompileSafe(device, StormRenderPipelines.ROUNDED_BLUR);
+		boolean blurOk = blurH && blurV && roundedBlur;
+		boolean motionBlurOk = precompileSafe(device, StormRenderPipelines.MOTION_BLUR);
+		boolean menuBgOk = precompileSafe(device, StormRenderPipelines.getMenuBg());
+		boolean worldGlowOk = precompileSafe(device, StormRenderPipelines.WORLD_GLOW);
+		boolean worldCrystalOk = precompileSafe(device, StormRenderPipelines.WORLD_CRYSTAL);
+
+		boolean atlasOk = false;
+		try {
+			atlasOk = ShapeDataAtlas.getInstance().getTextureSetup() != null;
+		} catch (Throwable t) {
+			LOGGER.error("StormVisuals: ShapeDataAtlas pre-init failed on {}", backendName, t);
+		}
+		try {
+			MsdfFonts.preloadAll();
+		} catch (Throwable t) {
+			LOGGER.error("StormVisuals: MsdfFonts preload failed on {}", backendName, t);
+		}
+		int iconCount = 0;
+		try {
+			iconCount = Icons.preloadAll();
+		} catch (Throwable t) {
+			LOGGER.error("StormVisuals: Icons preload failed on {}", backendName, t);
+		}
+
+		LOGGER.info(
+			"StormVisuals GLSL pipelines precompiled [backend={}, driver={}, z01={}, maxAniso={}, atlas={}]: sdf={}, mtsdfText={}, pngIcon={}, blur={}, motionBlur={}, menuBg={}, worldGlow={}, worldCrystal={} ({} icons loaded)",
+			backendName, driverInfo, zZeroToOne, maxAniso, atlasOk,
+			sdfOk, textOk, iconOk, blurOk, motionBlurOk, menuBgOk, worldGlowOk, worldCrystalOk, iconCount
+		);
+	}
+
+	private static boolean precompileSafe(com.mojang.blaze3d.systems.GpuDevice device, com.mojang.blaze3d.pipeline.RenderPipeline pipeline) {
+		if (pipeline == null) {
+			return false;
+		}
+		try {
+			CompiledRenderPipeline compiled = device.precompilePipeline(pipeline);
+			return compiled != null && compiled.isValid();
+		} catch (Throwable t) {
+			LOGGER.error("StormVisuals: Failed to precompile pipeline {}", pipeline.getLocation(), t);
+			return false;
+		}
 	}
 }

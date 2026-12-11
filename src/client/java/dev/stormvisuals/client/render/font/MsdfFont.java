@@ -37,7 +37,7 @@ import java.util.OptionalDouble;
 
 /**
  * Multi-channel + True Signed Distance Field (MTSDF) font loader and renderer
- * for crisp, sub-pixel anti-aliased Quicksand typography in Minecraft 26.2.
+ * for sub-pixel anti-aliased Quicksand and Nunito typography in Minecraft 26.2.
  */
 public final class MsdfFont {
 	private final String baseName;
@@ -299,21 +299,11 @@ public final class MsdfFont {
 		if (text == null || text.isEmpty() || !ensureLoaded()) {
 			return 0f;
 		}
-		float w = 0f;
-		int prev = -1;
-		for (int i = 0; i < text.length(); i++) {
-			int cp = text.charAt(i);
-			Glyph g = this.glyphs.get(cp);
-			if (g == null) g = this.glyphs.get((int) '?');
-			if (g == null) continue;
-			if (prev >= 0) {
-				Float kern = this.kerning.get((((long) prev) << 32) | (cp & 0xFFFFFFFFL));
-				if (kern != null) w += kern * size;
-			}
-			w += g.advance * size;
-			prev = cp;
+		MsdfTextLayout<Glyph> layout = new MsdfTextLayout<>(text, size, this.glyphs, this.kerning, Glyph::advance);
+		while (layout.next()) {
+			// Accumulate the same advances and kerning used by the renderer.
 		}
-		return w;
+		return layout.endX();
 	}
 
 	/** Visual cap-height in GUI pixels for crisp vertical centering inside buttons and badges. */
@@ -333,19 +323,17 @@ public final class MsdfFont {
 		}
 		String ellipsis = "..";
 		float ellW = width(ellipsis, size);
-		StringBuilder sb = new StringBuilder();
-		float cur = 0f;
-		for (int i = 0; i < text.length(); i++) {
-			char c = text.charAt(i);
-			Glyph g = this.glyphs.get((int) c);
-			float adv = (g != null ? g.advance : 0.4f) * size;
-			if (cur + adv + ellW > maxWidth) {
-				break;
-			}
-			sb.append(c);
-			cur += adv;
+		if (ellW > maxWidth) {
+			return width(".", size) <= maxWidth ? "." : "";
 		}
-		return sb.append(ellipsis).toString();
+		int end = 0;
+		MsdfTextLayout<Glyph> layout = new MsdfTextLayout<>(text, size, this.glyphs, this.kerning, Glyph::advance);
+		while (layout.next()) {
+			if (layout.endX() + layout.kerningTo('.') + ellW <= maxWidth) {
+				end = layout.endIndex();
+			}
+		}
+		return text.substring(0, end) + ellipsis;
 	}
 
 	public void draw(GuiGraphicsExtractor graphics, String text, float x, float y, float size, int argb) {
@@ -391,70 +379,36 @@ public final class MsdfFont {
 
 		Color4 base = Color4.ofArgb(argb);
 		float baselineY = y + this.capHeight * size;
-		float cursorX = x;
-		int prev = -1;
 
 		List<MsdfTextRenderState.GlyphQuad> quads = new ArrayList<>(text.length());
-		for (int i = 0; i < text.length(); i++) {
-			int cp = text.charAt(i);
-			Glyph g = this.glyphs.get(cp);
-			if (g == null) g = this.glyphs.get((int) '?');
-			if (g == null) continue;
-
-			if (prev >= 0) {
-				Float kern = this.kerning.get((((long) prev) << 32) | (cp & 0xFFFFFFFFL));
-				if (kern != null) cursorX += kern * size;
-			}
-
+		MsdfTextLayout<Glyph> layout = new MsdfTextLayout<>(text, size, this.glyphs, this.kerning, Glyph::advance);
+		while (layout.next()) {
+			Glyph g = layout.glyph();
+			float cursorX = x + layout.x();
 			if (g.hasGeometry) {
 				float gx0 = cursorX + g.planeLeft * size;
 				float gy0 = baselineY + g.planeTop * size;
 				float gx1 = cursorX + g.planeRight * size;
 				float gy1 = baselineY + g.planeBottom * size;
 
-				if (gx1 > clipLeft && gx0 < clipRight && gx1 > gx0) {
-					float u0 = g.u0;
-					float u1 = g.u1;
-					float origW = gx1 - gx0;
-
-					if (gx0 < clipLeft) {
-						float cut = (clipLeft - gx0) / origW;
-						u0 = u0 + (u1 - u0) * cut;
-						gx0 = clipLeft;
-					}
-					if (gx1 > clipRight) {
-						float cut = (gx1 - clipRight) / origW;
-						u1 = u1 - (u1 - u0) * cut;
-						gx1 = clipRight;
-					}
-
-					float a0 = 1.0f;
-					float a1 = 1.0f;
-					if (leftFadeStrength > 0.001f) {
-						float t0 = Math.clamp((gx0 - clipLeft) / fw, 0f, 1f);
-						float t1 = Math.clamp((gx1 - clipLeft) / fw, 0f, 1f);
-						a0 = Math.min(a0, 1.0f - (1.0f - t0 * t0 * (3.0f - 2.0f * t0)) * leftFadeStrength);
-						a1 = Math.min(a1, 1.0f - (1.0f - t1 * t1 * (3.0f - 2.0f * t1)) * leftFadeStrength);
-					}
-					if (rightFadeStrength > 0.001f) {
-						float t0 = Math.clamp((clipRight - gx0) / fw, 0f, 1f);
-						float t1 = Math.clamp((clipRight - gx1) / fw, 0f, 1f);
-						a0 = Math.min(a0, 1.0f - (1.0f - t0 * t0 * (3.0f - 2.0f * t0)) * rightFadeStrength);
-						a1 = Math.min(a1, 1.0f - (1.0f - t1 * t1 * (3.0f - 2.0f * t1)) * rightFadeStrength);
-					}
-					if (a0 > 0.004f || a1 > 0.004f) {
-						quads.add(new MsdfTextRenderState.GlyphQuad(
-							gx0, gy0, gx1, gy1,
-							u0, g.v0, u1, g.v1,
-							base.mulAlpha(a0).toArgb(),
-							base.mulAlpha(a1).toArgb()
-						));
+				MsdfTextLayout.appendClippedQuad(
+					quads, gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1,
+					base, clipLeft, clipRight, fw, leftFadeStrength, rightFadeStrength
+				);
+				int markSrc = layout.markSource();
+				if (markSrc != 0) {
+					Glyph mg = this.glyphs.get(markSrc);
+					if (mg != null && mg.hasGeometry) {
+						MsdfCompositeGlyphs.appendClippedMark(
+							quads, layout.codePoint(), cursorX, baselineY, size,
+							g.planeLeft, g.planeTop, g.planeRight, g.planeBottom,
+							mg.planeLeft, mg.planeTop, mg.planeRight, mg.planeBottom,
+							mg.u0, mg.v0, mg.u1, mg.v1,
+							base, clipLeft, clipRight, fw, leftFadeStrength, rightFadeStrength
+						);
 					}
 				}
 			}
-
-			cursorX += g.advance * size;
-			prev = cp;
 		}
 
 		if (quads.isEmpty()) {
@@ -491,28 +445,19 @@ public final class MsdfFont {
 			return;
 		}
 
-		float totalW = Math.max(width(text, size), 1f);
 		boolean hasGrad = leftArgb != rightArgb;
+		float totalW = hasGrad ? Math.max(width(text, size), 1f) : 1f;
 		Color4 cL = hasGrad ? Color4.ofArgb(leftArgb) : null;
 		Color4 cR = hasGrad ? Color4.ofArgb(rightArgb) : null;
 
 		// Top of cap letters aligns right at 'y'
 		float baselineY = y + this.capHeight * size;
-		float cursorX = x;
-		int prev = -1;
 
 		List<MsdfTextRenderState.GlyphQuad> quads = new ArrayList<>(text.length());
-		for (int i = 0; i < text.length(); i++) {
-			int cp = text.charAt(i);
-			Glyph g = this.glyphs.get(cp);
-			if (g == null) g = this.glyphs.get((int) '?');
-			if (g == null) continue;
-
-			if (prev >= 0) {
-				Float kern = this.kerning.get((((long) prev) << 32) | (cp & 0xFFFFFFFFL));
-				if (kern != null) cursorX += kern * size;
-			}
-
+		MsdfTextLayout<Glyph> layout = new MsdfTextLayout<>(text, size, this.glyphs, this.kerning, Glyph::advance);
+		while (layout.next()) {
+			Glyph g = layout.glyph();
+			float cursorX = x + layout.x();
 			if (g.hasGeometry) {
 				float gx0 = cursorX + g.planeLeft * size;
 				float gy0 = baselineY + g.planeTop * size;
@@ -529,10 +474,21 @@ public final class MsdfFont {
 				}
 
 				quads.add(new MsdfTextRenderState.GlyphQuad(gx0, gy0, gx1, gy1, g.u0, g.v0, g.u1, g.v1, colL, colR));
-			}
 
-			cursorX += g.advance * size;
-			prev = cp;
+				int markSrc = layout.markSource();
+				if (markSrc != 0) {
+					Glyph mg = this.glyphs.get(markSrc);
+					if (mg != null && mg.hasGeometry) {
+						MsdfCompositeGlyphs.appendGradientMark(
+							quads, layout.codePoint(), cursorX, baselineY, size,
+							g.planeLeft, g.planeTop, g.planeRight, g.planeBottom,
+							mg.planeLeft, mg.planeTop, mg.planeRight, mg.planeBottom,
+							mg.u0, mg.v0, mg.u1, mg.v1,
+							x, totalW, hasGrad, leftArgb, rightArgb, cL, cR
+						);
+					}
+				}
+			}
 		}
 
 		if (quads.isEmpty()) {

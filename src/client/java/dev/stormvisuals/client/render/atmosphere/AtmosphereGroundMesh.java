@@ -205,6 +205,42 @@ public final class AtmosphereGroundMesh {
 			}
 		}
 
+		// Pass 1.5 (Snow mode): compute per-cell drift support & wall-banking without any floating edges
+		if (snowMode) {
+			for (int dz = -radius - 1; dz <= radius + 1; dz++) {
+				int gz = dz + pad;
+				int row = gz * size;
+				for (int dx = -radius - 1; dx <= radius + 1; dx++) {
+					int gx = dx + pad;
+					int idx = row + gx;
+					if (this.colWet[idx] <= 0.02f) continue;
+
+					float myTop = this.colTopY[idx];
+					float bank = 0.0f;
+					int lowerCount = 0;
+					float tN = this.colTopY[(gz - 1) * size + gx];
+					float tS = this.colTopY[(gz + 1) * size + gx];
+					float tW = this.colTopY[gz * size + (gx - 1)];
+					float tE = this.colTopY[gz * size + (gx + 1)];
+
+					if (tN > myTop + 0.45f) bank += 0.14f; else if (tN < myTop - 0.15f) lowerCount++;
+					if (tS > myTop + 0.45f) bank += 0.14f; else if (tS < myTop - 0.15f) lowerCount++;
+					if (tW > myTop + 0.45f) bank += 0.14f; else if (tW < myTop - 0.15f) lowerCount++;
+					if (tE > myTop + 0.45f) bank += 0.14f; else if (tE < myTop - 0.15f) lowerCount++;
+
+					// Keep thin clean snow cap on isolated/elevated ledges (like bushes or pillars),
+					// and build tall drifts only on supported ground or banked against walls!
+					if (lowerCount >= 2) {
+						this.colWet[idx] = 0.18f;
+					} else if (lowerCount == 1) {
+						this.colWet[idx] = 0.48f;
+					} else if (bank > 0.0f) {
+						this.colWet[idx] = 1.0f + Math.min(bank, 0.42f);
+					}
+				}
+			}
+		}
+
 		// Pass 2: Emit smooth corner-interpolated top surfaces inside radius
 		int radiusSq = radius * radius;
 		int quadCount = 0;
@@ -241,10 +277,10 @@ public final class AtmosphereGroundMesh {
 				List<AABB> boxes = shape.toAabbs();
 				if (boxes.isEmpty()) continue;
 
-				// Subdivide into 2x2 (or 3x3 near player) in Snow mode so snowdrifts sculpt & trample smoothly in 3D!
+				// Subdivide into 4x4 near player, 3x3 mid-range, 2x2 far in Snow mode for plush 3D snowdrifts & crisp footprints
 				int subDiv = 1;
 				if (snowMode) {
-					subDiv = (distSq <= 10 * 10) ? 3 : 2;
+					subDiv = (distSq <= 8 * 8) ? 4 : ((distSq <= 15 * 15) ? 3 : 2);
 				}
 
 				for (int bi = 0; bi < boxes.size(); bi++) {
@@ -259,13 +295,7 @@ public final class AtmosphereGroundMesh {
 					);
 				}
 
-				// In Snow mode, add subtle snow-skirt bevels where a tall snowdrift meets a lower neighbor block
-				if (snowMode && quadCount < MAX_QUADS - 8 && boxes.size() == 1) {
-					AABB b0 = boxes.get(0);
-					if (b0.minX <= 0.01 && b0.maxX >= 0.99 && b0.minZ <= 0.01 && b0.maxZ >= 0.99 && b0.maxY >= 0.49) {
-						quadCount += emitSnowSkirtEdges(wx - ox, by - oy, wz - oz, gx, gz, (float) b0.maxY, baseAff, yOff);
-					}
-				}
+				// Do not emit vertical skirt quads: snowdrifts now taper smoothly to the block rim on every drop-off!
 			}
 		}
 
@@ -337,12 +367,21 @@ public final class AtmosphereGroundMesh {
 		}
 
 		// Precompute smooth bilinear corner values across the 4 corners of block (gx, gz)
-		// (eliminates any straight seams between blocks!)
+		// In Snow mode, drop-off corners taper smoothly to 0 height so drifts hug block rims with ZERO floating sheets!
 		float myTop = this.colTopY[gz * this.gridSize + gx];
-		float w00 = sampleSmoothCorner(this.colWet, gx, gz, -1, -1, myTop);
-		float w10 = sampleSmoothCorner(this.colWet, gx, gz,  1, -1, myTop);
-		float w01 = sampleSmoothCorner(this.colWet, gx, gz, -1,  1, myTop);
-		float w11 = sampleSmoothCorner(this.colWet, gx, gz,  1,  1, myTop);
+		float w00, w10, w01, w11;
+		if (snowMode) {
+			float affCap = (allBoxes.size() > 1 || box.maxY < 0.95) ? 0.15f : 1.0f;
+			w00 = sampleSmoothCorner(this.colWet, gx, gz, -1, -1, myTop - 10000f) * affCap;
+			w10 = sampleSmoothCorner(this.colWet, gx, gz,  1, -1, myTop - 10000f) * affCap;
+			w01 = sampleSmoothCorner(this.colWet, gx, gz, -1,  1, myTop - 10000f) * affCap;
+			w11 = sampleSmoothCorner(this.colWet, gx, gz,  1,  1, myTop - 10000f) * affCap;
+		} else {
+			w00 = sampleSmoothCorner(this.colWet, gx, gz, -1, -1, myTop);
+			w10 = sampleSmoothCorner(this.colWet, gx, gz,  1, -1, myTop);
+			w01 = sampleSmoothCorner(this.colWet, gx, gz, -1,  1, myTop);
+			w11 = sampleSmoothCorner(this.colWet, gx, gz,  1,  1, myTop);
+		}
 
 		float s00 = sampleSmoothCorner(this.colSkyLight, gx, gz, -1, -1, myTop);
 		float s10 = sampleSmoothCorner(this.colSkyLight, gx, gz,  1, -1, myTop);
@@ -390,62 +429,148 @@ public final class AtmosphereGroundMesh {
 
 	/**
 	 * Connects lifted 3D snowdrift edges smoothly down to the block rim where a neighbor block is lower,
-	 * so snowdrifts look thick and pillowy instead of floating thin sheets.
+	 * subdivided along each edge so thick snowdrifts never float or show gaps.
+	 * Uses UV0.x = -1.0 on bottom vertices so the vertex shader pins them to the block rim while keeping full snow opacity.
 	 */
 	private int emitSnowSkirtEdges(float rx, float ry, float rz, int gx, int gz, float maxY, float affinity, float yOff) {
 		int idx = gz * this.gridSize + gx;
 		float myTop = this.colTopY[idx];
-		float skyL = this.colSkyLight[idx];
-		float blkL = this.colBlockLight[idx];
-		float wet = this.colWet[idx];
-		float topY = ry + maxY + yOff;
-		float botY = ry + maxY - 0.015f;
-		int emitted = 0;
+		float w00 = sampleSmoothCorner(this.colWet, gx, gz, -1, -1, myTop);
+		float w10 = sampleSmoothCorner(this.colWet, gx, gz,  1, -1, myTop);
+		float w01 = sampleSmoothCorner(this.colWet, gx, gz, -1,  1, myTop);
+		float w11 = sampleSmoothCorner(this.colWet, gx, gz,  1,  1, myTop);
 
-		// Check 4 neighbors: if neighbor top is >0.15 lower, emit a small solid snow lip connecting lifted top -> block edge
-		if (this.colTopY[(gz - 1) * this.gridSize + gx] < myTop - 0.15f) {
-			emitInterpolatedQuad(
-				rx, topY, rz, 0f, 0f, wet, affinity, skyL, blkL,
-				rx + 1f, topY, rz, 1f, 0f, wet, affinity, skyL, blkL,
-				rx + 1f, botY, rz - 0.002f, 1f, 0f, wet, 0f, skyL, blkL,
-				rx, botY, rz - 0.002f, 0f, 0f, wet, 0f, skyL, blkL
-			);
-			emitted++;
+		float s00 = sampleSmoothCorner(this.colSkyLight, gx, gz, -1, -1, myTop);
+		float s10 = sampleSmoothCorner(this.colSkyLight, gx, gz,  1, -1, myTop);
+		float s01 = sampleSmoothCorner(this.colSkyLight, gx, gz, -1,  1, myTop);
+		float s11 = sampleSmoothCorner(this.colSkyLight, gx, gz,  1,  1, myTop);
+
+		float b00 = sampleSmoothCorner(this.colBlockLight, gx, gz, -1, -1, myTop);
+		float b10 = sampleSmoothCorner(this.colBlockLight, gx, gz,  1, -1, myTop);
+		float b01 = sampleSmoothCorner(this.colBlockLight, gx, gz, -1,  1, myTop);
+		float b11 = sampleSmoothCorner(this.colBlockLight, gx, gz,  1,  1, myTop);
+
+		float topY = ry + maxY + yOff;
+		float botY = ry + maxY - 0.025f;
+		int emitted = 0;
+		int segs = 3;
+		float step = 1.0f / segs;
+
+		// North (-Z)
+		if (this.colTopY[(gz - 1) * this.gridSize + gx] < myTop - 0.12f) {
+			for (int k = 0; k < segs; k++) {
+				float u0 = k * step;
+				float u1 = u0 + step;
+				float wa = bilerp(w00, w10, w01, w11, u0, 0f);
+				float wb = bilerp(w00, w10, w01, w11, u1, 0f);
+				float sa = bilerp(s00, s10, s01, s11, u0, 0f);
+				float sb = bilerp(s00, s10, s01, s11, u1, 0f);
+				float ba = bilerp(b00, b10, b01, b11, u0, 0f);
+				float bb = bilerp(b00, b10, b01, b11, u1, 0f);
+				emitInterpolatedQuad(
+					rx + u0, topY, rz, u0, 0f, wa, affinity, sa, ba,
+					rx + u1, topY, rz, u1, 0f, wb, affinity, sb, bb,
+					rx + u1, botY, rz - 0.004f, -1f, -1f, wb, affinity, sb, bb,
+					rx + u0, botY, rz - 0.004f, -1f, -1f, wa, affinity, sa, ba
+				);
+				emitted++;
+			}
 		}
-		if (this.colTopY[(gz + 1) * this.gridSize + gx] < myTop - 0.15f) {
-			emitInterpolatedQuad(
-				rx + 1f, topY, rz + 1f, 1f, 1f, wet, affinity, skyL, blkL,
-				rx, topY, rz + 1f, 0f, 1f, wet, affinity, skyL, blkL,
-				rx, botY, rz + 1.002f, 0f, 1f, wet, 0f, skyL, blkL,
-				rx + 1f, botY, rz + 1.002f, 1f, 1f, wet, 0f, skyL, blkL
-			);
-			emitted++;
+		// South (+Z)
+		if (this.colTopY[(gz + 1) * this.gridSize + gx] < myTop - 0.12f) {
+			for (int k = 0; k < segs; k++) {
+				float u0 = 1.0f - k * step;
+				float u1 = u0 - step;
+				float wa = bilerp(w00, w10, w01, w11, u0, 1f);
+				float wb = bilerp(w00, w10, w01, w11, u1, 1f);
+				float sa = bilerp(s00, s10, s01, s11, u0, 1f);
+				float sb = bilerp(s00, s10, s01, s11, u1, 1f);
+				float ba = bilerp(b00, b10, b01, b11, u0, 1f);
+				float bb = bilerp(b00, b10, b01, b11, u1, 1f);
+				emitInterpolatedQuad(
+					rx + u0, topY, rz + 1f, u0, 1f, wa, affinity, sa, ba,
+					rx + u1, topY, rz + 1f, u1, 1f, wb, affinity, sb, bb,
+					rx + u1, botY, rz + 1.004f, -1f, -1f, wb, affinity, sb, bb,
+					rx + u0, botY, rz + 1.004f, -1f, -1f, wa, affinity, sa, ba
+				);
+				emitted++;
+			}
 		}
-		if (this.colTopY[gz * this.gridSize + (gx - 1)] < myTop - 0.15f) {
-			emitInterpolatedQuad(
-				rx, topY, rz + 1f, 0f, 1f, wet, affinity, skyL, blkL,
-				rx, topY, rz, 0f, 0f, wet, affinity, skyL, blkL,
-				rx - 0.002f, botY, rz, 0f, 0f, wet, 0f, skyL, blkL,
-				rx - 0.002f, botY, rz + 1f, 0f, 1f, wet, 0f, skyL, blkL
-			);
-			emitted++;
+		// West (-X)
+		if (this.colTopY[gz * this.gridSize + (gx - 1)] < myTop - 0.12f) {
+			for (int k = 0; k < segs; k++) {
+				float v0 = 1.0f - k * step;
+				float v1 = v0 - step;
+				float wa = bilerp(w00, w10, w01, w11, 0f, v0);
+				float wb = bilerp(w00, w10, w01, w11, 0f, v1);
+				float sa = bilerp(s00, s10, s01, s11, 0f, v0);
+				float sb = bilerp(s00, s10, s01, s11, 0f, v1);
+				float ba = bilerp(b00, b10, b01, b11, 0f, v0);
+				float bb = bilerp(b00, b10, b01, b11, 0f, v1);
+				emitInterpolatedQuad(
+					rx, topY, rz + v0, 0f, v0, wa, affinity, sa, ba,
+					rx, topY, rz + v1, 0f, v1, wb, affinity, sb, bb,
+					rx - 0.004f, botY, rz + v1, -1f, -1f, wb, affinity, sb, bb,
+					rx - 0.004f, botY, rz + v0, -1f, -1f, wa, affinity, sa, ba
+				);
+				emitted++;
+			}
 		}
-		if (this.colTopY[gz * this.gridSize + (gx + 1)] < myTop - 0.15f) {
-			emitInterpolatedQuad(
-				rx + 1f, topY, rz, 1f, 0f, wet, affinity, skyL, blkL,
-				rx + 1f, topY, rz + 1f, 1f, 1f, wet, affinity, skyL, blkL,
-				rx + 1.002f, botY, rz + 1f, 1f, 1f, wet, 0f, skyL, blkL,
-				rx + 1.002f, botY, rz, 1f, 0f, wet, 0f, skyL, blkL
-			);
-			emitted++;
+		// East (+X)
+		if (this.colTopY[gz * this.gridSize + (gx + 1)] < myTop - 0.12f) {
+			for (int k = 0; k < segs; k++) {
+				float v0 = k * step;
+				float v1 = v0 + step;
+				float wa = bilerp(w00, w10, w01, w11, 1f, v0);
+				float wb = bilerp(w00, w10, w01, w11, 1f, v1);
+				float sa = bilerp(s00, s10, s01, s11, 1f, v0);
+				float sb = bilerp(s00, s10, s01, s11, 1f, v1);
+				float ba = bilerp(b00, b10, b01, b11, 1f, v0);
+				float bb = bilerp(b00, b10, b01, b11, 1f, v1);
+				emitInterpolatedQuad(
+					rx + 1f, topY, rz + v0, 1f, v0, wa, affinity, sa, ba,
+					rx + 1f, topY, rz + v1, 1f, v1, wb, affinity, sb, bb,
+					rx + 1.004f, botY, rz + v1, -1f, -1f, wb, affinity, sb, bb,
+					rx + 1.004f, botY, rz + v0, -1f, -1f, wa, affinity, sa, ba
+				);
+				emitted++;
+			}
 		}
 		return emitted;
 	}
 
-	/** Averages up to 4 neighboring cells at roughly the same elevation so block seams disappear completely. */
+	/** Averages up to 4 neighboring cells; when refTopY < -5000 (snow drift height mode), drop-offs taper smoothly to 0. */
 	private float sampleSmoothCorner(float[] grid, int gx, int gz, int ox, int oz, float refTopY) {
 		int s = this.gridSize;
-		float sum = grid[gz * s + gx];
+		int selfIdx = gz * s + gx;
+		if (refTopY < -5000f) {
+			float myTop = this.colTopY[selfIdx];
+			float sum = grid[selfIdx];
+			int i1 = gz * s + (gx + ox);
+			int i2 = (gz + oz) * s + gx;
+			int i3 = (gz + oz) * s + (gx + ox);
+
+			// Only cells at same height contribute full drift; higher walls bank up; lower drop-offs taper to 0!
+			float t1 = this.colTopY[i1];
+			if (Math.abs(t1 - myTop) <= 0.15f) sum += grid[i1];
+			else if (t1 > myTop + 0.35f) sum += 1.35f;
+
+			float t2 = this.colTopY[i2];
+			if (Math.abs(t2 - myTop) <= 0.15f) sum += grid[i2];
+			else if (t2 > myTop + 0.35f) sum += 1.35f;
+
+			float t3 = this.colTopY[i3];
+			if (Math.abs(t3 - myTop) <= 0.15f) sum += grid[i3];
+			else if (t3 > myTop + 0.35f) sum += 1.25f;
+
+			// If any adjacent cell is a drop-off, gently clamp corner lift to 0 so edges never float!
+			if (t1 < myTop - 0.15f || t2 < myTop - 0.15f || t3 < myTop - 0.15f) {
+				return 0.0f;
+			}
+			return sum * 0.25f;
+		}
+
+		float sum = grid[selfIdx];
 		int cnt = 1;
 
 		int i1 = gz * s + (gx + ox);
@@ -480,7 +605,7 @@ public final class AtmosphereGroundMesh {
 
 	private static float computeAffinity(BlockState state, boolean snowMode) {
 		if (state.getBlock() instanceof LeavesBlock) {
-			return snowMode ? 0.85f : 0.22f;
+			return snowMode ? 0.20f : 0.22f;
 		}
 		if (snowMode) {
 			if (state.is(Blocks.ICE) || state.is(Blocks.PACKED_ICE) || state.is(Blocks.BLUE_ICE)) {

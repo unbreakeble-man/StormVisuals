@@ -216,6 +216,7 @@ public final class ModuleManager {
 
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 	}
 
 	public static ModuleManager get() {
@@ -268,6 +269,7 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		return Collections.unmodifiableList(this.modules);
 	}
 
@@ -275,6 +277,7 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		List<VisualModule> result = new ArrayList<>();
 		for (VisualModule m : this.modules) {
 			if (m.getCategory() == category) {
@@ -288,15 +291,14 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		if (query == null || query.isBlank()) {
 			return getAll();
 		}
 		String q = query.trim().toLowerCase(Locale.ROOT);
 		List<VisualModule> result = new ArrayList<>();
 		for (VisualModule m : this.modules) {
-			if (m.getName().toLowerCase(Locale.ROOT).contains(q)
-				|| m.getDescription().toLowerCase(Locale.ROOT).contains(q)
-				|| m.getCategory().title.toLowerCase(Locale.ROOT).contains(q)) {
+			if (dev.stormvisuals.client.lang.StormLang.matchesModuleQuery(m, q)) {
 				result.add(m);
 			}
 		}
@@ -307,6 +309,7 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		int c = 0;
 		for (VisualModule m : this.modules) {
 			if (m.getCategory() == category && m.isEnabled()) {
@@ -320,6 +323,7 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		int c = 0;
 		for (VisualModule m : this.modules) {
 			if (m.isEnabled()) {
@@ -336,8 +340,10 @@ public final class ModuleManager {
 		dev.stormvisuals.client.render.atmosphere.AtmosphereModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.ensureRegistered(this.modules);
 		AucHelperModule.ensureRegistered(this.modules);
+		FakePlayerModule.ensureRegistered(this.modules);
 		dev.stormvisuals.client.render.debris.AncientDebrisModule.tick(mc);
 		AucHelperModule.tick(mc);
+		FakePlayerModule.tick(mc);
 		if (mc.gui.screen() != null || mc.getWindow() == null) {
 			this.previousKeyState.clear();
 			return;

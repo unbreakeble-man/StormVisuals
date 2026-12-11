@@ -6,6 +6,7 @@ import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.hotswap.DesignConfig;
 import dev.stormvisuals.client.hud.HudDragManager.HudWidgetId;
 import dev.stormvisuals.client.hud.HudDragManager.WidgetState;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.module.ModuleManager;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
@@ -69,8 +70,8 @@ public final class NotificationManager {
 		float duration = mm.notificationsDuration != null ? mm.notificationsDuration.get() : 2.5f;
 		push(
 			"mod:" + moduleName,
-			moduleName,
-			enabled ? "Модуль включён" : "Модуль выключен",
+			StormLang.moduleName(moduleName),
+			enabled ? StormLang.t("notif.enabled") : StormLang.t("notif.disabled"),
 			enabled ? Type.ENABLED : Type.DISABLED,
 			duration
 		);
@@ -112,11 +113,12 @@ public final class NotificationManager {
 		GuiGraphicsExtractor graphics, GuiTheme theme, ThemeManager tm, ModuleManager mm, DesignConfig d,
 		HudDragManager drag, float guiW, float guiH, float dt, boolean chatOpen
 	) {
-		if (!mm.notifications.isEnabled()) {
-			clear();
-			return;
+		boolean enabled = dev.stormvisuals.client.showcase.ShowcaseState.get().hudOverlayEnabled && mm.notifications.isEnabled();
+		if (!enabled) {
+			for (int i = 0; i < this.entries.size(); i++) {
+				this.entries.get(i).durationSec = 0f;
+			}
 		}
-
 		long now = System.nanoTime();
 		this.entries.removeIf(e -> {
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
@@ -128,7 +130,8 @@ public final class NotificationManager {
 		float width = Math.min(BAR_WIDTH, guiW - 16f);
 		if (width < 64f) return;
 		int count = this.entries.size();
-		this.chatPreviewAlpha = count == 0 ? AnimUtil.damp(this.chatPreviewAlpha, chatOpen ? 1f : 0f, 18f, dt) : 0f;
+		this.chatPreviewAlpha = count == 0 ? AnimUtil.damp(this.chatPreviewAlpha, (enabled && chatOpen) ? 1f : 0f, 18f, dt) : 0f;
+		HudAnimManager.setWidgetAlpha(HudWidgetId.NOTIFICATIONS.name(), count > 0 ? 1f : this.chatPreviewAlpha);
 		if (count == 0 && this.chatPreviewAlpha <= 0.015f) return;
 
 		float height = BAR_HEIGHT + Math.max(0, count - 1) * ROW_STEP;
@@ -139,7 +142,7 @@ public final class NotificationManager {
 		float highlight = Math.max(widget.hoverAnim * 0.55f, widget.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
 		if (count == 0) {
-			drawBar(graphics, tm, bg, theme.primary(), "Уведомления", "Предпросмотр",
+			drawBar(graphics, tm, bg, theme.primary(), StormLang.t("notif.title"), StormLang.t("notif.preview"),
 				x, y, width, this.chatPreviewAlpha, 0f, highlight);
 			return;
 		}

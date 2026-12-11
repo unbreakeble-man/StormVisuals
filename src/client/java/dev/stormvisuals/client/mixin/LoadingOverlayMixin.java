@@ -4,7 +4,7 @@ import com.llamalad7.mixinextras.injector.ModifyExpressionValue;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.mojang.blaze3d.pipeline.RenderPipeline;
-import dev.stormvisuals.client.gui.menu.StormArtwork;
+import dev.stormvisuals.client.gui.menu.MenuRedirectHandler;
 import dev.stormvisuals.client.gui.menu.StormLoadingScreen;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
@@ -29,7 +29,7 @@ public abstract class LoadingOverlayMixin {
 
 	@ModifyExpressionValue(method = "extractRenderState", at = @At(value = "INVOKE", target = "Ljava/util/function/IntSupplier;getAsInt()I"))
 	private int stormvisuals$background(int vanillaColor) {
-		return StormArtwork.BACKGROUND;
+		return MenuRedirectHandler.loadingBackgroundColor();
 	}
 
 	@WrapOperation(method = "extractRenderState", at = @At(value = "INVOKE", target =

@@ -99,14 +99,23 @@ public final class MotionBlurRenderer implements AutoCloseable {
 	}
 
 	private void blurFrame(RenderTarget target, CameraRenderState camera, float exposure) {
+		if (target == null) {
+			return;
+		}
 		GpuTexture colorTexture = target.getColorTexture();
 		GpuTextureView colorView = target.getColorTextureView();
-		if (colorTexture == null || colorView == null) {
+		if (colorTexture == null || colorView == null || colorTexture.isClosed() || colorView.isClosed()) {
+			return;
+		}
+		if ((colorTexture.usage() & GpuTexture.USAGE_COPY_SRC) == 0) {
 			return;
 		}
 
 		var device = RenderSystem.getDevice();
-		if (this.sourceTexture != colorTexture) {
+		if (device == null) {
+			return;
+		}
+		if (this.sourceTexture != colorTexture || this.frameTexture == null || this.frameTexture.isClosed()) {
 			releaseTexture();
 			this.frameTexture = device.createTexture("StormVisuals Motion Blur Frame",
 				GpuTexture.USAGE_COPY_DST | GpuTexture.USAGE_TEXTURE_BINDING,

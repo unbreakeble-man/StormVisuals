@@ -24,8 +24,8 @@ layout(std140) uniform Trails {
 };
 
 in vec3 Position; // origin-relative position
-in vec2 UV0;      // local block UV (for subtle edge taper on slabs/stairs)
-in vec4 Color;    // x = smoothWetness, y = affinity, z = smoothSkyLight, w = smoothBlockLight
+in vec2 UV0;      // local block UV (UV0.x < -0.5 marks pinned bottom of snowdrift skirt)
+in vec4 Color;    // x = smoothWetness (>1.0 encodes wall snowdrift banking), y = affinity, z = smoothSkyLight, w = smoothBlockLight
 
 out vec3 vLocalPos;
 out vec3 vRelPos;
@@ -33,6 +33,7 @@ out vec3 vWorldPos;
 out vec4 vData;
 out vec4 vClipPos;
 out float vSnowLift;
+out float vSkirt;
 
 float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
@@ -51,51 +52,82 @@ float vnoise(vec2 p) {
     );
 }
 
-float snowDriftWave(vec2 wp) {
-    float n1 = vnoise(wp * 0.24 + vec2(4.1, 9.2));
-    float n2 = vnoise(wp * 0.62 - vec2(7.3, 2.8));
-    return n1 * 0.68 + n2 * 0.32;
+// Sculpted wind-blown snowdrift mounds + rolling dune ridges ("сугробы")
+// Kept identical to atmosphere_ground.fsh so 3D geometry & lighting match 100%!
+float snowDriftShape(vec2 wp) {
+    vec2 warp = vec2(
+        vnoise(wp * 0.16 + vec2(3.1, 7.4)),
+        vnoise(wp * 0.16 + vec2(11.7, 2.3))
+    ) - 0.5;
+    vec2 p = wp + warp * 1.9;
+
+    float mound1 = vnoise(p * 0.22 + vec2(4.1, 9.2));
+    float mound2 = vnoise(p * 0.44 - vec2(7.3, 2.8));
+    float baseMound = mound1 * 0.66 + mound2 * 0.34;
+    float bank = smoothstep(0.24, 0.84, baseMound);
+    bank = bank * bank * (3.0 - 2.0 * bank);
+
+    float dunePhase = dot(p, vec2(0.58, 0.36)) + vnoise(p * 0.28) * 1.6;
+    float dune = pow(0.5 + 0.5 * sin(dunePhase), 1.8) * 0.22 * smoothstep(0.18, 0.62, baseMound);
+    float detail = vnoise(wp * 0.85 + vec2(1.9, 5.4)) * 0.08;
+
+    return clamp(bank * 0.82 + dune + detail, 0.0, 1.12);
 }
 
 void main() {
+    vec3 baseLocal = Position;
     vec3 localPos = Position;
     vec3 worldPos = Position + OriginMod.xyz;
     float snowLift = 0.0;
+    float skirtBottom = (UV0.x < -0.5) ? 1.0 : 0.0;
 
-    // In Snow style: physically sculpt rolling 3D snowdrifts AND squash them down along player trails!
-    if (Params1.z >= 0.5) {
+    // In Snow style: physically sculpt rolling 3D snowdrifts AND press square trails into them!
+    // Color.x = edge-tapered drift support (0 at block drop-offs so edges hug the block with ZERO floating sheets!)
+    if (Params1.z >= 0.5 && skirtBottom < 0.5) {
         vec3 baseRel = localPos + OriginMinusCam.xyz;
         float dist = length(baseRel);
         float maxR = max(Params1.y, 4.0);
-        float distFade = 1.0 - smoothstep(maxR * 0.62, maxR, dist);
+        float distFade = 1.0 - smoothstep(maxR * 0.64, maxR, dist);
 
-        float cov = Params0.x * Color.x * Color.y * WeatherTint.a * distFade;
-        float drift = snowDriftWave(worldPos.xz);
-        // Natural undulating snowdrifts ("сугробы") up to ~0.24 blocks high
-        float rawH = cov * (0.025 + pow(drift, 1.35) * 0.22);
+        float edgeSupport = clamp(Color.x, 0.0, 1.0);
+        float wallBank = max(0.0, Color.x - 1.0);
+        // Smooth edge taper: 0 at drop-off rim -> full plump drift inside flat terrain
+        float liftWeight = edgeSupport * edgeSupport * (3.0 - 2.0 * edgeSupport);
+        float cov = Params0.x * Color.y * WeatherTint.a * distFade;
 
-        // Real-time 3D vertex trampling ("притаптывание") from player footsteps!
+        float drift = snowDriftShape(worldPos.xz);
+        // Natural pillowy 3D snowdrifts (~0.02..0.34 blocks on open ground, up to ~0.46 banked against walls)
+        float rawH = cov * liftWeight * (0.02 + drift * 0.32) + cov * wallBank * (0.24 + drift * 0.16);
+
+        // Real-time 3D vertex trampling with square Minecraft footprint shape
         float trample = 0.0;
         int tCount = int(ProjInfo.z + 0.5);
         if (ProjInfo.w > 0.5 && tCount > 0) {
             for (int i = 0; i < 64; i++) {
                 if (i >= tCount) break;
                 vec4 tp = TrailPos[i];
-                vec3 d = localPos - tp.xyz;
-                if (abs(d.y) > 0.75) continue;
+                vec3 d = baseLocal - tp.xyz;
+                if (abs(d.y) > 0.95) continue;
                 float r2 = dot(d.xz, d.xz);
-                if (r2 > 0.64) continue;
+                if (r2 > 0.72) continue;
 
                 vec4 tm = TrailMeta[i];
-                float lifeFade = 1.0 - smoothstep(14.0, 24.0, tp.w);
-                float rad = 0.34 * tm.z;
-                float press = smoothstep(rad, rad * 0.22, sqrt(r2)) * lifeFade * min(tm.w, 1.4);
+                float lifeFade = 1.0 - smoothstep(16.0, 28.0, tp.w);
+                if (lifeFade <= 0.01) continue;
+
+                vec2 right = vec2(-tm.y, tm.x);
+                vec2 q = vec2(dot(d.xz, right), dot(d.xz, tm.xy));
+                vec2 halfExt = vec2(0.145, 0.155) * tm.z * (tm.w > 1.5 ? 1.12 : 1.0);
+                vec2 bd = abs(q) - halfExt;
+                float boxDist = length(max(bd, 0.0)) + min(max(bd.x, bd.y), 0.0);
+
+                float press = smoothstep(0.16, -0.02, boxDist) * lifeFade * min(tm.w, 1.35);
                 trample = max(trample, press);
             }
         }
 
-        // Squash lifted snowdrift smoothly down toward ground when stepped on
-        snowLift = max(0.003, rawH * (1.0 - trample * 0.88));
+        // Press deep snowdrift down toward the ground where player stepped
+        snowLift = max(0.004, rawH * (1.0 - clamp(trample, 0.0, 1.0) * 0.90));
         localPos.y += snowLift;
         worldPos.y += snowLift;
     }
@@ -103,10 +135,11 @@ void main() {
     vec3 relPos = localPos + OriginMinusCam.xyz;
     vec4 clip = ProjMat * ViewRotMat * vec4(relPos, 1.0);
     gl_Position = clip;
-    vLocalPos = localPos;
+    vLocalPos = baseLocal;
     vRelPos = relPos;
     vWorldPos = worldPos;
     vData = Color;
     vClipPos = clip;
     vSnowLift = snowLift;
+    vSkirt = skirtBottom;
 }

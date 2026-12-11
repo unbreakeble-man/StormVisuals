@@ -33,12 +33,19 @@ public final class IconManager {
 
 	GpuSampler getHighQualitySampler() {
 		if (this.highQualitySampler == null) {
-			this.highQualitySampler = RenderSystem.getDevice().createSampler(
+			var device = RenderSystem.getDevice();
+			int maxAniso = 1;
+			try {
+				maxAniso = Math.clamp(8, 1, Math.max(1, device.getDeviceInfo().limits().maxAnisotropy()));
+			} catch (Throwable ignored) {
+				maxAniso = 1;
+			}
+			this.highQualitySampler = device.createSampler(
 				AddressMode.CLAMP_TO_EDGE,
 				AddressMode.CLAMP_TO_EDGE,
 				FilterMode.LINEAR,
 				FilterMode.LINEAR,
-				8, // 8x anisotropic + full trilinear mipmapping
+				maxAniso, // Up to 8x anisotropic (clamped to device limit) + trilinear mipmapping
 				OptionalDouble.empty()
 			);
 		}

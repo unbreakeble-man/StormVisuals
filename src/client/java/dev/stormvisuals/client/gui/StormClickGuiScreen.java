@@ -10,6 +10,7 @@ import dev.stormvisuals.client.hotswap.LiveAssetReloader;
 import dev.stormvisuals.client.hotswap.SafeRenderGuard;
 import dev.stormvisuals.client.hud.HudDragManager;
 import dev.stormvisuals.client.hud.NotificationManager;
+import dev.stormvisuals.client.lang.StormLang;
 import dev.stormvisuals.client.module.Category;
 import dev.stormvisuals.client.module.ModuleManager;
 import dev.stormvisuals.client.module.Setting;
@@ -123,9 +124,6 @@ public final class StormClickGuiScreen extends Screen {
 	public StormClickGuiScreen(@Nullable Screen parent) {
 		super(Component.literal("StormVisuals ClickGUI"));
 		this.parent = parent;
-		ModuleManager mm = ModuleManager.get();
-		int total = Math.max(1, mm.getAll().size());
-		this.modulesRatioAnim = (float) mm.countTotalEnabled() / total;
 	}
 
 	@Override
@@ -209,10 +207,14 @@ public final class StormClickGuiScreen extends Screen {
 				.draw(graphics);
 		}
 
-		// Narrower balanced window proportion (~1.48:1)
-		float scaleFactor = Math.clamp(tm.uiScale, 0.75f, 1.15f);
-		this.winW = Math.clamp(this.width * 0.55f * scaleFactor, 330f, Math.min(this.width - 24f, 445f));
-		this.winH = Math.clamp(this.winW / 1.48f, 220f, Math.min(this.height - 24f, 300f));
+		// Keep the scale slider under the cursor until release, then resize around the center.
+		if (!"th_scale".equals(this.activeSliderId)) {
+			this.uiScaleDisplay = AnimUtil.damp(this.uiScaleDisplay, tm.uiScale, 19f, rawDt);
+		}
+		float scaleFactor = Math.clamp(this.uiScaleDisplay, 0.75f, 1.15f);
+		float baseWidth = Math.clamp(this.width * 0.55f, 330f, 445f);
+		this.winW = Math.min(this.width - 16f, Math.max(330f, baseWidth * scaleFactor));
+		this.winH = Math.min(this.height - 16f, Math.max(220f, this.winW / 1.48f));
 
 		float baseCenterX = (this.width - this.winW) * 0.5f;
 		float baseCenterY = (this.height - this.winH) * 0.5f;
@@ -232,10 +234,10 @@ public final class StormClickGuiScreen extends Screen {
 		}
 
 		try {
-			float radius = Math.min(tm.uiCornerRadius, 14f);
+			float radius = Math.clamp(tm.uiCornerRadius, 6f, 18f);
 			boolean glassStyle = "Glass".equalsIgnoreCase(tm.styleMode);
 			boolean blurActive = "Blur".equalsIgnoreCase(tm.backgroundMode) || (glassStyle && !"None".equalsIgnoreCase(tm.backgroundMode));
-			float winTintAlpha = blurActive ? (glassStyle ? 0.94f : 0.97f) : (glassStyle ? 0.96f : 0.98f);
+			float winTintAlpha = blurActive ? (glassStyle ? 0.78f : 0.97f) : (glassStyle ? 0.90f : 0.98f);
 			float cardFillAlpha = blurActive ? (glassStyle ? 0.86f : 0.91f) : (glassStyle ? 0.93f : 0.97f);
 
 			// Sidebar
@@ -276,7 +278,7 @@ public final class StormClickGuiScreen extends Screen {
 			// Top Header
 			float padL = 14f;
 			float padR = 13f;
-			float headerH = 38f;
+			float headerH = persistentTab == NavTab.SETTINGS ? Math.clamp(this.winH * 0.135f, 30f, 38f) : 38f;
 			renderHeader(graphics, theme, time, dt, rightX, this.winY, rightW, headerH, padL, padR, blurActive, easedOpen, mouseX, mouseY);
 
 			// Content Slot (clipped viewport)
@@ -295,7 +297,7 @@ public final class StormClickGuiScreen extends Screen {
 				);
 			}
 			try {
-				boolean searching = !this.searchQuery.isBlank();
+				boolean searching = false;
 				if (persistentTab == NavTab.SETTINGS && !searching) {
 					renderSettingsDashboard(graphics, theme, tm, dt, this.contentX, this.contentY, this.contentW, this.contentH, cardFillAlpha, easedOpen, mouseX, mouseY);
 				} else if (persistentTab == NavTab.KEYBINDS && !searching) {
@@ -346,6 +348,40 @@ public final class StormClickGuiScreen extends Screen {
 			if (!this.pendingCustomDropdowns.isEmpty()) {
 				renderPendingCustomDropdowns(graphics, theme, mouseX, mouseY);
 			}
+
+			// Centered animated Ctrl+F search popup overlay (pure fade, borderless)
+			this.searchFocusAnim = AnimUtil.damp(this.searchFocusAnim, this.searchFocused ? 1f : 0f, 12f, dt);
+			SearchOverlayEngine.render(
+				graphics, theme, time, dt,
+				this.winX, this.winY, this.winW, this.winH, radius,
+				blurActive, easedOpen, this.searchFocusAnim, this.searchFocused, this.searchQuery,
+				mouseX, mouseY,
+				action -> this.overlayClickZones.add(new ClickZone(action.x(), action.y(), action.w(), action.h(), false, btn -> {
+					if (btn != 0) return;
+					if (action.type() == SearchOverlayEngine.PopupAction.Type.CLEAR) {
+						this.searchQuery = "";
+						this.scrollTarget = 0f;
+						SearchInputHotkeys.clearSelection();
+					} else if (action.type() == SearchOverlayEngine.PopupAction.Type.CLOSE) {
+						this.searchFocused = false;
+					} else if (action.type() == SearchOverlayEngine.PopupAction.Type.ACTIVATE_ENTRY && action.entry() != null) {
+						boolean shouldClose = SearchOverlayEngine.activateEntry(action.entry(), mod -> {
+							NavTab targetTab = NavTab.RENDER;
+							if (SearchOverlayEngine.isUtility(mod)) {
+								targetTab = NavTab.UTILS;
+							} else if (mod.getCategory() == Category.HUD) {
+								targetTab = NavTab.HUD;
+							} else if (mod.getCategory() == Category.WORLD) {
+								targetTab = NavTab.WORLD;
+							}
+							switchTab(targetTab);
+						});
+						if (shouldClose) {
+							this.searchFocused = false;
+						}
+					}
+				}))
+			);
 		} finally {
 			if (animatingOpen && useScaleAnim) {
 				graphics.pose().popMatrix();
@@ -443,7 +479,7 @@ public final class StormClickGuiScreen extends Screen {
 		String shownName = MsdfFonts.SEMIBOLD.truncate(playerName, 7.0f, w - 36f);
 		MsdfFonts.SEMIBOLD.draw(graphics, shownName, x + 33f, profY + 4.2f, 7.0f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
 		MsdfFonts.MEDIUM.draw(
-			graphics, "Settings", x + 33f, profY + 13.6f, 6.0f,
+			graphics, StormLang.tr("Настройки", "Settings", "Ustawienia"), x + 33f, profY + 13.6f, 6.0f,
 			(settingsActive ? theme.primary() : theme.accentMutedText()).mulAlpha(alpha).toArgb()
 		);
 
@@ -493,7 +529,7 @@ public final class StormClickGuiScreen extends Screen {
 		int textCol = active
 			? Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb()
 			: Color4.lerp(Color4.ofArgb(COL_TEXT_TERTIARY), Color4.ofArgb(COL_TEXT_STRONG), ha * 0.7f).mulAlpha(alpha).toArgb();
-		MsdfFonts.MEDIUM.draw(graphics, tab.title, x + 26.5f, y + (h - MsdfFonts.MEDIUM.capHeight(6.8f)) * 0.5f, 6.8f, textCol);
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.navTab(tab.title), x + 26.5f, y + (h - MsdfFonts.MEDIUM.capHeight(6.8f)) * 0.5f, 6.8f, textCol);
 
 		this.clickZones.add(new ClickZone(x + 8f, y, w - 16f, h, false, btn -> {
 			if (btn == 0) switchTab(tab);
@@ -521,14 +557,21 @@ public final class StormClickGuiScreen extends Screen {
 		float x, float y, float w, float h, float padL, float padR, boolean blurActive, float alpha,
 		int mouseX, int mouseY
 	) {
-		boolean searching = !this.searchQuery.isBlank();
+		if (persistentTab == NavTab.SETTINGS) {
+			AppearancePanel panel = AppearancePanel.get(this);
+			panel.header(graphics, theme, x + padL, y + h * 0.5f + 1f, w - padL - padR,
+				dt, alpha * this.tabFade, mouseX, mouseY);
+			for (var b : panel.buttons) {
+				this.clickZones.add(new ClickZone(b.x(), b.y(), b.w(), b.h(), false, b.click()));
+			}
+			return;
+		}
+		boolean searching = false;
 		ModuleManager mm = ModuleManager.get();
-		String title = searching ? "Search" : persistentTab.title;
+		String title = searching ? StormLang.t("gui.search_title") : StormLang.navTab(persistentTab.title);
 		String subtitle;
 		if (searching) {
-			subtitle = mm.search(this.searchQuery).size() + " modules found";
-		} else if (persistentTab == NavTab.SETTINGS) {
-			subtitle = timeGreeting() + ", " + resolvePlayerName(Minecraft.getInstance());
+			subtitle = StormLang.modulesFoundCount(mm.search(this.searchQuery).size());
 		} else if (persistentTab == NavTab.UTILS) {
 			int on = 0;
 			int all = 0;
@@ -538,15 +581,15 @@ public final class StormClickGuiScreen extends Screen {
 					if (m.isEnabled()) on++;
 				}
 			}
-			subtitle = on + " of " + all + " modules enabled";
+			subtitle = StormLang.modulesEnabledCount(on, all);
 		} else if (persistentTab == NavTab.KEYBINDS) {
 			int boundCnt = 0;
 			for (VisualModule m : mm.getAll()) if (m.getKeyCode() != GLFW.GLFW_KEY_UNKNOWN) boundCnt++;
-			subtitle = boundCnt + " active keybinds";
+			subtitle = StormLang.activeKeybindsCount(boundCnt);
 		} else if (persistentTab == NavTab.WAYPOINTS) {
-			subtitle = "Saved world coordinates";
+			subtitle = StormLang.t("gui.waypoints_sub");
 		} else if (persistentTab == NavTab.CONFIGS) {
-			subtitle = "Manage client profiles";
+			subtitle = StormLang.tr("Сохранение настроек", "Saving preferences", "Zapis ustawień");
 		} else if (persistentTab.category != null) {
 			int on = 0;
 			int all = 0;
@@ -556,7 +599,7 @@ public final class StormClickGuiScreen extends Screen {
 					if (m.isEnabled()) on++;
 				}
 			}
-			subtitle = on + " of " + all + " modules enabled";
+			subtitle = StormLang.modulesEnabledCount(on, all);
 		} else {
 			subtitle = "";
 		}
@@ -564,70 +607,19 @@ public final class StormClickGuiScreen extends Screen {
 		MsdfFonts.SEMIBOLD.draw(graphics, title, x + padL, y + 10.5f, 10.5f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(alpha).toArgb());
 		MsdfFonts.MEDIUM.draw(graphics, subtitle, x + padL, y + 23.5f, 6.6f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(alpha).toArgb());
 
-		// Figma Pill Search Bar (#16201B, radius 999px, border 4% white, #222F28 Ctrl F badge)
-		this.searchFocusAnim = AnimUtil.damp(this.searchFocusAnim, (this.searchFocused || searching) ? 1f : 0f, 12f, dt);
+		// Minimal Ctrl+F hint text (no search box rect)
+		String hint = StormLang.t("gui.search_hint");
+		float hintSize = 6.3f;
+		float hintW = MsdfFonts.MEDIUM.width(hint, hintSize);
+		float hintX = x + w - padR - hintW;
+		float hintY = y + 12f + (20f - MsdfFonts.MEDIUM.capHeight(hintSize)) * 0.5f;
+		boolean hintHov = !this.searchFocused && isInside(mouseX, mouseY, hintX - 4f, y + 12f, hintW + 8f, 20f);
+		int hintCol = Color4.ofArgb(hintHov ? COL_TEXT_SECONDARY : COL_TEXT_PLACEHOLDER).mulAlpha(alpha * (hintHov ? 1f : 0.85f)).toArgb();
+		MsdfFonts.MEDIUM.draw(graphics, hint, hintX, hintY, hintSize, hintCol);
 
-		float baseW = Math.clamp(w * 0.35f, 104f, 130f);
-		float expW = Math.clamp(w * 0.43f, 120f, 154f);
-		float searchW = baseW + (expW - baseW) * this.searchFocusAnim;
-		float searchH = 20f;
-		float searchX = x + w - padR - searchW;
-		float searchY = y + 12f;
-
-		Color4 searchBg = theme.searchSurface().withAlpha(blurActive ? 0.83f : 1.0f);
-		Color4 searchBorder = Color4.lerp(Color4.ofArgb(COL_BORDER_CARD), theme.primary().withAlpha(0.45f), this.searchFocusAnim);
-
-		Render2D.rect(searchX, searchY, searchW, searchH)
-			.radius(searchH * 0.5f)
-			.color(searchBg)
-			.border(0.65f, searchBorder)
-			.borderAlign(BorderAlign.INNER)
-			.alpha(alpha)
-			.draw(graphics);
-
-		Color4 iconCol = Color4.lerp(Color4.ofArgb(COL_TEXT_PLACEHOLDER), theme.primary(), this.searchFocusAnim).mulAlpha(alpha);
-		Icons.SEARCH.drawCentered(graphics, searchX + 10f, searchY + searchH * 0.5f, 7.6f, iconCol);
-
-		float textY = searchY + (searchH - MsdfFonts.MEDIUM.capHeight(6.7f)) * 0.5f;
-		String placeholder = "Search " + persistentTab.title.toLowerCase(Locale.ROOT);
-		if (this.searchQuery.isEmpty() && !this.searchFocused) {
-			MsdfFonts.MEDIUM.draw(graphics, placeholder, searchX + 18.5f, textY, 6.7f, Color4.ofArgb(COL_TEXT_PLACEHOLDER).mulAlpha(alpha).toArgb());
-		} else {
-			boolean blink = this.searchFocused && ((int) (time * 2.2f) % 2 == 0);
-			String shown = this.searchQuery + (blink ? "|" : "");
-			float clipR = searchX + searchW - (searching ? 17f : 29f);
-			MsdfFonts.MEDIUM.drawClippedFade(graphics, shown, searchX + 18.5f, textY, 6.7f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb(), searchX + 18.5f, clipR, 7f);
-		}
-
-		if (searching) {
-			float clearX = searchX + searchW - 14.5f;
-			float clearY = searchY + 5f;
-			boolean clearHov = isInside(mouseX, mouseY, clearX, clearY, 10f, 10f);
-			Render2D.circle(clearX + 5f, clearY + 5f, 4.6f)
-				.color(Color4.WHITE.withAlpha((clearHov ? 0.22f : 0.10f) * alpha))
-				.draw(graphics);
-			Icons.CLOSE.drawCentered(graphics, clearX + 5f, clearY + 5f, 5.5f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha));
-			this.clickZones.add(new ClickZone(clearX, clearY, 10f, 10f, false, btn -> {
-				if (btn == 0) {
-					this.searchQuery = "";
-					this.scrollTarget = 0f;
-				}
-			}));
-		} else {
-			float keyW = 22f;
-			float keyH = 11.5f;
-			float keyX = searchX + searchW - keyW - 5f;
-			float keyY = searchY + (searchH - keyH) * 0.5f;
-			Render2D.rect(keyX, keyY, keyW, keyH)
-				.radius(3.5f)
-				.color(theme.kbdSurface().withAlpha(blurActive ? 0.72f : 1.0f))
-				.alpha(alpha)
-				.draw(graphics);
-			MsdfFonts.MEDIUM.drawCenteredXY(graphics, "Ctrl F", keyX + keyW * 0.5f, keyY + keyH * 0.5f, 5.5f, Color4.ofArgb(COL_TEXT_PLACEHOLDER).mulAlpha(alpha).toArgb());
-		}
-
-		this.clickZones.add(new ClickZone(searchX, searchY, searchW - (searching ? 14f : 0f), searchH, false, btn -> {
+		this.clickZones.add(new ClickZone(hintX - 4f, y + 12f, hintW + 8f, 20f, false, btn -> {
 			if (btn == 0) {
+				closeAllDropdowns();
 				this.searchFocused = true;
 				this.bindingModule = null;
 			}
@@ -635,251 +627,22 @@ public final class StormClickGuiScreen extends Screen {
 	}
 
 	// =========================================================================
-	// SETTINGS & THEME 2-COLUMN DASHBOARD (Figma Section Cards + 12 Swatches!)
+	// Client appearance and motion
 	// =========================================================================
 
 	private void renderSettingsDashboard(
 		GuiGraphicsExtractor graphics, GuiTheme theme, ThemeManager tm, float dt,
 		float x, float y, float w, float h, float cardFillAlpha, float alpha, int mouseX, int mouseY
 	) {
-		float cardAlpha = this.tabFade * alpha;
-		float gap = 6f;
-		float colW = (w - gap) * 0.5f;
-		float leftX = x;
-		float rightX = x + colW + gap;
-		float startY = y + 3f - this.scrollCurrent;
-
-		// ---- LEFT COLUMN ----
-		float leftY = startY;
-
-		// 1. Config Card
-		float cfgH = 54f;
-		drawSectionCard(graphics, leftX, leftY, colW, cfgH, theme, cardFillAlpha, cardAlpha);
-
-		Render2D.rect(leftX + 8f, leftY + 7.5f, colW - 16f, 16f)
-			.radius(4.8f)
-			.color(theme.searchSurface().withAlpha(0.75f))
-			.alpha(cardAlpha)
-			.draw(graphics);
-		Render2D.circle(leftX + 14.5f, leftY + 15.5f, 1.7f)
-			.color(theme.primary())
-			.alpha(cardAlpha)
-			.draw(graphics);
-		MsdfFonts.MEDIUM.draw(graphics, "default", leftX + 19.5f, leftY + 12.2f, 6.2f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
-
-		float svW = 28f;
-		float svX = leftX + colW - 10.5f - svW;
-		boolean svHov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, svX, leftY + 9.5f, svW, 12f);
-		Render2D.rect(svX, leftY + 9.5f, svW, 12f)
-			.radius(3.4f)
-			.color(svHov ? theme.controlActiveSurface() : theme.kbdSurface())
-			.alpha(cardAlpha)
-			.draw(graphics);
-		MsdfFonts.MEDIUM.drawCenteredXY(graphics, "Save", svX + svW * 0.5f, leftY + 15.5f, 5.4f, Color4.ofArgb(svHov ? COL_TEXT_STRONG : COL_TEXT_SECONDARY).mulAlpha(cardAlpha).toArgb());
-		this.clickZones.add(new ClickZone(svX, leftY + 9.5f, svW, 12f, true, btn -> {
-			if (btn == 0) {
-				ClientConfig.saveNow();
-				NotificationManager.get().pushInfo("Config", "Конфиг сохранён");
-			}
-		}));
-
-		float cfgBotY = leftY + 31f;
-		this.autosaveAnim = AnimUtil.damp(this.autosaveAnim, tm.autosave ? 1f : 0f, 14f, dt);
-		drawFigmaToggle(graphics, leftX + 8f, cfgBotY + 1.5f, 16.5f, 9.5f, this.autosaveAnim, theme, cardAlpha);
-		MsdfFonts.MEDIUM.draw(graphics, "Autosave", leftX + 29f, cfgBotY + 2.8f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(cardAlpha).toArgb());
-		this.clickZones.add(new ClickZone(leftX + 8f, cfgBotY - 1f, 62f, 14f, true, btn -> {
-			if (btn == 0) {
-				tm.autosave = !tm.autosave;
-				ClientConfig.markDirty();
-			}
-		}));
-
-		String folderTxt = "Open folder";
-		float fW = MsdfFonts.MEDIUM.width(folderTxt, 5.9f) + 6f;
-		float fX = leftX + colW - 8f - fW;
-		boolean fHov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, fX, cfgBotY - 1f, fW, 14f);
-		MsdfFonts.MEDIUM.drawRight(
-			graphics, folderTxt, leftX + colW - 8f, cfgBotY + 2.8f, 5.9f,
-			Color4.lerp(Color4.ofArgb(COL_TEXT_TERTIARY), Color4.ofArgb(COL_TEXT_STRONG), fHov ? 1f : 0f).mulAlpha(cardAlpha).toArgb()
-		);
-		this.clickZones.add(new ClickZone(fX, cfgBotY - 1f, fW, 14f, true, btn -> {
-			if (btn == 0) {
-				try {
-					Util.getPlatform().openPath(ClientConfig.configPath().getParent());
-				} catch (Exception ignored) {
-				}
-			}
-		}));
-		leftY += cfgH + gap;
-
-		// 2. Client Tools Card
-		float toolsH = 100f;
-		drawSectionCard(graphics, leftX, leftY, colW, toolsH, theme, cardFillAlpha, cardAlpha);
-		MsdfFonts.MEDIUM.draw(graphics, "Client Tools", leftX + 9f, leftY + 8f, 7.4f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
-		MsdfFonts.MEDIUM.draw(graphics, "Editors and HUD layout utilities", leftX + 9f, leftY + 17.5f, 5.6f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
-
-		float tCurY = leftY + 29f;
-		tCurY = drawToolRow(graphics, leftX + 8f, tCurY, colW - 16f, "Редактор прицела", "Открыть", theme, cardAlpha, mouseX, mouseY, () -> {
-			if (this.minecraft != null) this.minecraft.gui.setScreen(new CrosshairEditorScreen(this));
-		});
-		tCurY = drawToolRow(graphics, leftX + 8f, tCurY, colW - 16f, "AltManager", "Аккаунты", theme, cardAlpha, mouseX, mouseY, () -> {
-			if (this.minecraft != null) this.minecraft.gui.setScreen(new AltManagerScreen(this));
-		});
-		drawToolRow(graphics, leftX + 8f, tCurY, colW - 16f, "Позиции HUD", "Сбросить", theme, cardAlpha, mouseX, mouseY, () -> {
-			HudDragManager.get().resetAllPositions();
-			ClientConfig.markDirty();
-			NotificationManager.get().pushInfo("HUD", "Позиции сброшены");
-		});
-		leftY += toolsH + gap;
-
-		// ---- RIGHT COLUMN ----
-		float rightY = startY;
-
-		// 1. Modules Enabled Progress Card
-		ModuleManager mm = ModuleManager.get();
-		int enabledCnt = mm.countTotalEnabled();
-		int totalCnt = Math.max(1, mm.getAll().size());
-		this.modulesRatioAnim = AnimUtil.damp(this.modulesRatioAnim, (float) enabledCnt / totalCnt, 12f, dt);
-
-		float statH = 31f;
-		drawSectionCard(graphics, rightX, rightY, colW, statH, theme, cardFillAlpha, cardAlpha);
-		MsdfFonts.MEDIUM.draw(graphics, "Modules enabled", rightX + 9f, rightY + 7.5f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(cardAlpha).toArgb());
-		MsdfFonts.MEDIUM.drawRight(graphics, enabledCnt + "/" + totalCnt, rightX + colW - 9f, rightY + 7.5f, 6.2f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
-
-		float barX = rightX + 9f;
-		float barW = colW - 18f;
-		float barY = rightY + 20f;
-		Render2D.rect(barX, barY, barW, 2.6f).radius(1.3f).color(theme.trackSurface()).alpha(cardAlpha).draw(graphics);
-		Render2D.rect(barX, barY, Math.max(3.5f, barW * this.modulesRatioAnim), 2.6f)
-			.radius(1.3f)
-			.color(theme.primary())
-			.alpha(cardAlpha)
-			.draw(graphics);
-		rightY += statH + gap;
-
-		// 2. Theme Section Card (Exact Figma 12 Swatches + Segmented + Dropdowns + Sliders!)
-		float themeH = 166f;
-		drawSectionCard(graphics, rightX, rightY, colW, themeH, theme, cardFillAlpha, cardAlpha);
-		float tx = rightX + 9f;
-		float tw = colW - 18f;
-		float ty = rightY + 8f;
-
-		MsdfFonts.MEDIUM.draw(graphics, "Theme", tx, ty, 7.4f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
-		float themeNameY = ty + 9.5f;
-		String themeName = theme.name();
-		ty += 20f;
-
-		// Theme swatches
-		List<GuiTheme> presets = GuiTheme.presets();
-		int dotCount = presets.size();
-		float dotR = 3.7f;
-		float dotSpan = (tw - dotR * 2f) / Math.max(1, dotCount - 1);
-		for (int i = 0; i < dotCount; i++) {
-			GuiTheme p = presets.get(i);
-			float dcx = tx + dotR + i * dotSpan;
-			float dcy = ty + dotR + 1.5f;
-			boolean sel = (i == tm.getActiveIndex());
-			boolean hov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, dcx - 5.2f, dcy - 5.2f, 10.4f, 10.4f);
-			if (hov) {
-				themeName = p.name();
-			}
-
-			if (sel) {
-				Render2D.ring(dcx, dcy, dotR + 1.8f, 0.85f)
-					.color(theme.primary().mulAlpha(cardAlpha))
-					.draw(graphics);
-			} else if (hov) {
-				Render2D.ring(dcx, dcy, dotR + 1.3f, 0.65f)
-					.color(Color4.WHITE.withAlpha(0.32f * cardAlpha))
-					.draw(graphics);
-			}
-
-			Render2D.circle(dcx, dcy, dotR).color(p.primary()).alpha(cardAlpha).draw(graphics);
-
-			if (sel) {
-				Color4 ck = p.windowSurface(cardAlpha);
-				Render2D.capsule(dcx - 1.6f, dcy + 0.1f, dcx - 0.4f, dcy + 1.4f, 0.48f).color(ck).draw(graphics);
-				Render2D.capsule(dcx - 0.4f, dcy + 1.4f, dcx + 1.8f, dcy - 1.2f, 0.48f).color(ck).draw(graphics);
-			}
-
-			final int themeIdx = i;
-			this.clickZones.add(new ClickZone(dcx - 5.2f, dcy - 5.2f, 10.4f, 10.4f, true, btn -> {
-				if (btn == 0) tm.setActiveIndex(themeIdx);
-			}));
+		AppearancePanel panel = AppearancePanel.get(this);
+		float totalH = panel.render(graphics, theme, tm, x, y - this.scrollCurrent, w, h,
+			cardFillAlpha, isInsideContent(mouseX, mouseY), this.activeSliderId);
+		for (var b : panel.buttons) {
+			this.clickZones.add(new ClickZone(b.x(), b.y(), b.w(), b.h(), true, b.click()));
 		}
-		MsdfFonts.MEDIUM.draw(graphics, themeName, tx, themeNameY, 5.6f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
-		ty += 18f;
-
-		// Figma Segmented Control: Style (Glass | Matte)
-		drawSegmentedRow(graphics, tx, ty, tw, "Style", List.of("Glass", "Matte"), tm.styleMode, theme, cardAlpha, opt -> {
-			tm.styleMode = opt;
-			tm.backgroundBlur = "Blur".equalsIgnoreCase(tm.backgroundMode) || "Glass".equalsIgnoreCase(opt);
-			ClientConfig.markDirty();
-		});
-		ty += 18.5f;
-
-		// Figma Dropdown: Background (Blur / Dim / None)
-		this.bgDropAnim = AnimUtil.damp(this.bgDropAnim, this.bgDropOpen ? 1f : 0f, 14f, dt);
-		drawCustomDropdownRow(
-			graphics, tx, ty, tw, "Background", tm.backgroundMode,
-			List.of("Blur", "Dim", "None"), this.bgDropOpen, this.bgDropAnim, theme, cardAlpha, mouseX, mouseY,
-			() -> {
-				boolean next = !this.bgDropOpen;
-				closeAllDropdowns();
-				this.bgDropOpen = next;
-			},
-			opt -> {
-				tm.backgroundMode = opt;
-				tm.backgroundBlur = "Blur".equalsIgnoreCase(opt) || ("Glass".equalsIgnoreCase(tm.styleMode) && !"None".equalsIgnoreCase(opt));
-				this.bgDropOpen = false;
-				ClientConfig.markDirty();
-			}
-		);
-		ty += 18.5f;
-
-		// Figma Dropdown: Open animation (Fade / Scale)
-		this.openAnimDropAnim = AnimUtil.damp(this.openAnimDropAnim, this.openAnimDropOpen ? 1f : 0f, 14f, dt);
-		drawCustomDropdownRow(
-			graphics, tx, ty, tw, "Open animation", tm.openAnimMode,
-			List.of("Fade", "Scale"), this.openAnimDropOpen, this.openAnimDropAnim, theme, cardAlpha, mouseX, mouseY,
-			() -> {
-				boolean next = !this.openAnimDropOpen;
-				closeAllDropdowns();
-				this.openAnimDropOpen = next;
-			},
-			opt -> {
-				tm.openAnimMode = opt;
-				this.openAnimDropOpen = false;
-				ClientConfig.markDirty();
-			}
-		);
-		ty += 20f;
-
-		// Figma Sliders (Corner radius, Scale, Animation speed)
-		this.cornerRadDisplay = AnimUtil.damp(this.cornerRadDisplay, tm.uiCornerRadius, 16f, dt);
-		this.uiScaleDisplay = AnimUtil.damp(this.uiScaleDisplay, tm.uiScale, 16f, dt);
-		this.animSpeedDisplay = AnimUtil.damp(this.animSpeedDisplay, tm.animSpeed, 16f, dt);
-
-		drawFigmaSlider(graphics, "th_rad", tx, ty, tw, "Corner radius", this.cornerRadDisplay, 6f, 14f, String.format(Locale.ROOT, "%.1f", tm.uiCornerRadius), theme, cardAlpha, v -> {
-			tm.uiCornerRadius = Math.round(v * 2f) * 0.5f;
-			ClientConfig.markDirty();
-		});
-		ty += 19.5f;
-
-		drawFigmaSlider(graphics, "th_scale", tx, ty, tw, "Scale", this.uiScaleDisplay, 0.75f, 1.15f, String.format(Locale.ROOT, "%.2f", tm.uiScale), theme, cardAlpha, v -> {
-			tm.uiScale = Math.round(v * 20f) * 0.05f;
-			ClientConfig.markDirty();
-		});
-		ty += 19.5f;
-
-		drawFigmaSlider(graphics, "th_speed", tx, ty, tw, "Animation speed", this.animSpeedDisplay, 0.50f, 2.00f, String.format(Locale.ROOT, "%.2f", tm.animSpeed), theme, cardAlpha, v -> {
-			tm.animSpeed = Math.round(v * 20f) * 0.05f;
-			ClientConfig.markDirty();
-		});
-
-		rightY += themeH + gap;
-
-		float totalH = Math.max(leftY, rightY) - startY + 10f;
+		for (var s : panel.sliders) {
+			this.sliderZones.add(new SliderZone(s.id(), s.x(), s.y(), s.w(), 11f, s.min(), s.max(), true, s.change()));
+		}
 		this.maxScroll = Math.max(0f, totalH - h);
 		this.scrollTarget = Math.clamp(this.scrollTarget, 0f, this.maxScroll);
 		this.scrollCurrent = Math.clamp(this.scrollCurrent, 0f, this.maxScroll);
@@ -926,20 +689,20 @@ public final class StormClickGuiScreen extends Screen {
 		float cardAlpha = this.tabFade * alpha;
 		float cardH = 104f;
 		drawSectionCard(graphics, x, y + 3f, w, cardH, theme, cardFillAlpha, cardAlpha);
-		MsdfFonts.MEDIUM.draw(graphics, "Client Utilities", x + 10f, y + 11f, 7.6f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
-		MsdfFonts.MEDIUM.draw(graphics, "Quick access to editors and HUD tools", x + 10f, y + 21f, 5.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.t("gui.utils_title"), x + 10f, y + 11f, 7.6f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.t("gui.utils_sub"), x + 10f, y + 21f, 5.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
 
 		float tCurY = y + 33f;
-		tCurY = drawToolRow(graphics, x + 9f, tCurY, w - 18f, "Редактор прицела", "Открыть", theme, cardAlpha, mouseX, mouseY, () -> {
+		tCurY = drawToolRow(graphics, x + 9f, tCurY, w - 18f, StormLang.t("gui.tool_crosshair"), StormLang.t("gui.tool_open"), theme, cardAlpha, mouseX, mouseY, () -> {
 			if (this.minecraft != null) this.minecraft.gui.setScreen(new CrosshairEditorScreen(this));
 		});
-		tCurY = drawToolRow(graphics, x + 9f, tCurY, w - 18f, "AltManager", "Аккаунты", theme, cardAlpha, mouseX, mouseY, () -> {
+		tCurY = drawToolRow(graphics, x + 9f, tCurY, w - 18f, StormLang.t("gui.tool_alt"), StormLang.t("gui.tool_accounts"), theme, cardAlpha, mouseX, mouseY, () -> {
 			if (this.minecraft != null) this.minecraft.gui.setScreen(new AltManagerScreen(this));
 		});
-		drawToolRow(graphics, x + 9f, tCurY, w - 18f, "Позиции HUD", "Сбросить", theme, cardAlpha, mouseX, mouseY, () -> {
+		drawToolRow(graphics, x + 9f, tCurY, w - 18f, StormLang.t("gui.tool_hud_pos"), StormLang.t("gui.tool_reset"), theme, cardAlpha, mouseX, mouseY, () -> {
 			HudDragManager.get().resetAllPositions();
 			ClientConfig.markDirty();
-			NotificationManager.get().pushInfo("HUD", "Позиции сброшены");
+			NotificationManager.get().pushInfo("HUD", StormLang.t("gui.hud_reset_msg"));
 		});
 		this.maxScroll = 0f;
 		this.scrollTarget = 0f;
@@ -957,7 +720,7 @@ public final class StormClickGuiScreen extends Screen {
 			}
 		}
 		if (bound.isEmpty()) {
-			MsdfFonts.MEDIUM.drawCenteredXY(graphics, "Middle-click any module to bind a key", x + w * 0.5f, y + h * 0.44f, 6.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
+			MsdfFonts.MEDIUM.drawCenteredXY(graphics, StormLang.t("gui.keybinds_empty"), x + w * 0.5f, y + h * 0.44f, 6.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
 			this.maxScroll = 0f;
 			this.scrollTarget = 0f;
 			return;
@@ -967,7 +730,7 @@ public final class StormClickGuiScreen extends Screen {
 		float gap = 5f;
 		for (VisualModule mod : bound) {
 			drawSectionCard(graphics, x, curY, w, rowH, theme, cardFillAlpha, cardAlpha);
-			MsdfFonts.MEDIUM.draw(graphics, mod.getName(), x + 10f, curY + (rowH - MsdfFonts.MEDIUM.capHeight(7.2f)) * 0.5f, 7.2f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
+			MsdfFonts.MEDIUM.draw(graphics, StormLang.moduleName(mod.getName()), x + 10f, curY + (rowH - MsdfFonts.MEDIUM.capHeight(7.2f)) * 0.5f, 7.2f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
 
 			boolean listening = (this.bindingModule == mod);
 			String label = listening ? "..." : mod.getKeyName();
@@ -1003,7 +766,7 @@ public final class StormClickGuiScreen extends Screen {
 		float x, float y, float w, float h, float cardFillAlpha, float alpha
 	) {
 		float cardAlpha = this.tabFade * alpha;
-		MsdfFonts.MEDIUM.drawCenteredXY(graphics, "No waypoints saved yet", x + w * 0.5f, y + h * 0.44f, 6.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
+		MsdfFonts.MEDIUM.drawCenteredXY(graphics, StormLang.t("gui.waypoints_empty"), x + w * 0.5f, y + h * 0.44f, 6.8f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
 		this.maxScroll = 0f;
 		this.scrollTarget = 0f;
 	}
@@ -1013,56 +776,50 @@ public final class StormClickGuiScreen extends Screen {
 		float x, float y, float w, float h, float cardFillAlpha, float alpha, int mouseX, int mouseY
 	) {
 		float cardAlpha = this.tabFade * alpha;
-		float cfgH = 58f;
-		drawSectionCard(graphics, x, y + 3f, w, cfgH, theme, cardFillAlpha, cardAlpha);
+		float left = x + 11f;
+		float right = x + w - 11f;
+		float top = y + 3f;
+		drawSectionCard(graphics, x, top, w, 101f, theme, cardFillAlpha, cardAlpha);
+		Icons.CONFIGS.drawCentered(graphics, left + 6f, top + 19f, 12f, theme.primary().mulAlpha(cardAlpha));
+		MsdfFonts.SEMIBOLD.draw(graphics, StormLang.tr("Текущий конфиг", "Current config", "Bieżący plik"),
+			left + 19f, top + 10f, 7.5f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
+		String file = ClientConfig.configPath().getFileName().toString();
+		MsdfFonts.MEDIUM.draw(graphics, file, left + 19f, top + 21f, 6.2f,
+			Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(cardAlpha).toArgb());
 
-		Render2D.rect(x + 9f, y + 11f, w - 18f, 17f)
-			.radius(5.0f)
-			.color(theme.searchSurface().withAlpha(0.75f))
-			.alpha(cardAlpha)
-			.draw(graphics);
-		Render2D.circle(x + 16f, y + 19.5f, 1.8f).color(theme.primary()).alpha(cardAlpha).draw(graphics);
-		MsdfFonts.MEDIUM.draw(graphics, "default", x + 22f, y + 16f, 6.6f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
+		Render2D.rect(left, top + 37f, right - left, 0.6f).color(theme.dividerColor()).alpha(cardAlpha).draw(graphics);
+		this.autosaveAnim = AnimUtil.damp(this.autosaveAnim, tm.autosave ? 1f : 0f, 14f, dt);
+		MsdfFonts.MEDIUM.draw(graphics, StormLang.tr("Автосохранение", "Autosave", "Autozapis"),
+			left, top + 49f, 6.8f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
+		drawFigmaToggle(graphics, right - 19f, top + 46.5f, 19f, 10.5f, this.autosaveAnim, theme, cardAlpha);
 
-		float svW = 32f;
-		float svX = x + w - 12f - svW;
-		boolean svHov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, svX, y + 13f, svW, 13f);
-		Render2D.rect(svX, y + 13f, svW, 13f)
-			.radius(3.6f)
-			.color(svHov ? theme.controlActiveSurface() : theme.kbdSurface())
-			.alpha(cardAlpha)
-			.draw(graphics);
-		MsdfFonts.MEDIUM.drawCenteredXY(graphics, "Save", svX + svW * 0.5f, y + 19.5f, 5.6f, Color4.ofArgb(svHov ? COL_TEXT_STRONG : COL_TEXT_SECONDARY).mulAlpha(cardAlpha).toArgb());
-		this.clickZones.add(new ClickZone(svX, y + 13f, svW, 13f, true, btn -> {
+		float actionY = top + 69f;
+		float half = (right - left - 6f) * 0.5f;
+		boolean saveHover = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, left, actionY, half, 21f);
+		boolean folderHover = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, right - half, actionY, half, 21f);
+		Render2D.rect(left, actionY, half, 21f).radius(6f)
+			.color(theme.primary().withAlpha(saveHover ? 0.34f : 0.20f))
+			.border(0.6f, theme.primary().withAlpha(0.48f)).borderAlign(BorderAlign.INNER).alpha(cardAlpha).draw(graphics);
+		Render2D.rect(right - half, actionY, half, 21f).radius(6f)
+			.color(folderHover ? theme.controlActiveSurface() : theme.controlSurface()).alpha(cardAlpha).draw(graphics);
+		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, StormLang.tr("Сохранить", "Save now", "Zapisz"),
+			left + half * 0.5f, actionY + 10.5f, 6.6f, Color4.ofArgb(COL_TEXT_PRIMARY).mulAlpha(cardAlpha).toArgb());
+		MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, StormLang.tr("Открыть папку", "Open folder", "Otwórz folder"),
+			right - half * 0.5f, actionY + 10.5f, 6.6f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(cardAlpha).toArgb());
+		this.clickZones.add(new ClickZone(left, actionY, half, 21f, true, btn -> {
 			if (btn == 0) {
 				ClientConfig.saveNow();
-				NotificationManager.get().pushInfo("Config", "Конфиг сохранён");
+				NotificationManager.get().pushInfo(StormLang.t("gui.cfg_notif_title"), StormLang.t("gui.cfg_notif_saved"));
 			}
 		}));
-
-		float botY = y + 36f;
-		this.autosaveAnim = AnimUtil.damp(this.autosaveAnim, tm.autosave ? 1f : 0f, 14f, dt);
-		drawFigmaToggle(graphics, x + 9f, botY + 1.5f, 16.5f, 9.5f, this.autosaveAnim, theme, cardAlpha);
-		MsdfFonts.MEDIUM.draw(graphics, "Autosave", x + 30f, botY + 2.8f, 6.4f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(cardAlpha).toArgb());
-		this.clickZones.add(new ClickZone(x + 9f, botY - 1f, 68f, 14f, true, btn -> {
+		this.clickZones.add(new ClickZone(left, top + 41f, right - left, 21f, true, btn -> {
 			if (btn == 0) {
 				tm.autosave = !tm.autosave;
 				ClientConfig.markDirty();
 			}
 		}));
-
-		String folderTxt = "Open folder";
-		float fW = MsdfFonts.MEDIUM.width(folderTxt, 6.2f) + 6f;
-		float fX = x + w - 9f - fW;
-		boolean fHov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, fX, botY - 1f, fW, 14f);
-		MsdfFonts.MEDIUM.drawRight(graphics, folderTxt, x + w - 9f, botY + 2.8f, 6.2f, Color4.lerp(Color4.ofArgb(COL_TEXT_TERTIARY), Color4.ofArgb(COL_TEXT_STRONG), fHov ? 1f : 0f).mulAlpha(cardAlpha).toArgb());
-		this.clickZones.add(new ClickZone(fX, botY - 1f, fW, 14f, true, btn -> {
-			if (btn == 0) {
-				try {
-					Util.getPlatform().openPath(ClientConfig.configPath().getParent());
-				} catch (Exception ignored) {
-				}
-			}
+		this.clickZones.add(new ClickZone(right - half, actionY, half, 21f, true, btn -> {
+			if (btn == 0) Util.getPlatform().openPath(ClientConfig.configPath().getParent());
 		}));
 
 		this.maxScroll = 0f;
@@ -1100,8 +857,8 @@ public final class StormClickGuiScreen extends Screen {
 
 		if (list.isEmpty()) {
 			String emptyMsg = searching
-				? ("No modules matching \"" + this.searchQuery + "\"")
-				: "No favorite modules yet — hover a module and click ★";
+				? StormLang.noModulesMatching(this.searchQuery)
+				: StormLang.t("gui.favorites_empty");
 			MsdfFonts.MEDIUM.drawCenteredXY(graphics, emptyMsg, x + w * 0.5f, y + h * 0.44f, 6.5f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(alpha).toArgb());
 			this.maxScroll = 0f;
 			this.scrollTarget = 0f;
@@ -1221,12 +978,12 @@ public final class StormClickGuiScreen extends Screen {
 
 		int nameCol = Color4.lerp(Color4.ofArgb(COL_TEXT_STRONG), Color4.ofArgb(COL_TEXT_PRIMARY), mod.toggleAnim).mulAlpha(cardAlpha).toArgb();
 		MsdfFonts.MEDIUM.drawClippedFade(
-			graphics, mod.getName(), textX, y + 7.5f, 7.6f,
+			graphics, StormLang.moduleName(mod.getName()), textX, y + 7.5f, 7.6f,
 			nameCol,
 			textX, textLimit, 8f
 		);
 
-		String desc = mod.getDescription();
+		String desc = StormLang.moduleDesc(mod.getName(), mod.getDescription());
 		float descSize = 6.4f;
 		float descAreaW = textLimit - textX;
 		float overflow = Math.max(0f, MsdfFonts.MEDIUM.width(desc, descSize) - descAreaW);
@@ -1318,7 +1075,7 @@ public final class StormClickGuiScreen extends Screen {
 			if (s instanceof Setting.BooleanSetting bs) {
 				bs.anim = AnimUtil.damp(bs.anim, bs.get() ? 1f : 0f, 15f, dt);
 				drawFigmaCheckbox(graphics, x, curY + 0.8f, 9.6f, bs.anim, theme, alpha);
-				MsdfFonts.MEDIUM.draw(graphics, bs.getName(), x + 14.5f, curY + 2.0f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
+				MsdfFonts.MEDIUM.draw(graphics, StormLang.settingName(bs.getName()), x + 14.5f, curY + 2.0f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
 				if (interactive) {
 					this.clickZones.add(new ClickZone(x, curY, w, 12.5f, true, btn -> {
 						if (btn == 0) bs.toggle();
@@ -1329,16 +1086,16 @@ public final class StormClickGuiScreen extends Screen {
 			} else if (s instanceof Setting.SliderSetting sl) {
 				String sliderId = mod.getName() + ":" + sl.getName();
 				sl.displayValue = AnimUtil.damp(sl.displayValue, sl.get(), 16f, dt);
-				drawFigmaSlider(graphics, sliderId, x, curY, w, sl.getName(), sl.displayValue, sl.getMin(), sl.getMax(), sl.formattedValue(), theme, alpha, interactive ? sl::set : null);
+				drawFigmaSlider(graphics, sliderId, x, curY, w, StormLang.settingName(sl.getName()), sl.displayValue, sl.getMin(), sl.getMax(), sl.formattedValue(), theme, alpha, interactive ? sl::set : null);
 				curY += 19.5f;
 
 			} else if (s instanceof Setting.ModeSetting ms) {
 				List<String> modes = ms.getModes();
 				if (modes.size() <= 3) {
-					drawSegmentedRow(graphics, x, curY, w, ms.getName(), modes, ms.get(), theme, alpha, interactive ? ms::set : null);
+					drawSegmentedRow(graphics, x, curY, w, StormLang.settingName(ms.getName()), modes, ms.get(), theme, alpha, interactive ? ms::set : null);
 				} else {
-					MsdfFonts.MEDIUM.draw(graphics, ms.getName(), x, curY + 3.2f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
-					String modeTxt = ms.get();
+					MsdfFonts.MEDIUM.draw(graphics, StormLang.settingName(ms.getName()), x, curY + 3.2f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
+					String modeTxt = StormLang.option(ms.get());
 					float pillW = Math.max(54f, MsdfFonts.MEDIUM.width(modeTxt, 5.9f) + 18f);
 					float pillH = 14f;
 					float pillX = x + w - pillW;
@@ -1370,7 +1127,7 @@ public final class StormClickGuiScreen extends Screen {
 				curY += 18.5f;
 
 			} else if (s instanceof Setting.MultiModeSetting mm) {
-				MsdfFonts.MEDIUM.draw(graphics, mm.getName(), x, curY + 0.5f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
+				MsdfFonts.MEDIUM.draw(graphics, StormLang.settingName(mm.getName()), x, curY + 0.5f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
 				MsdfFonts.MEDIUM.drawRight(graphics, mm.selectedCount() + "/" + mm.getOptions().size(), x + w, curY + 0.5f, 5.7f, Color4.ofArgb(COL_TEXT_TERTIARY).mulAlpha(alpha).toArgb());
 				curY += 10.5f;
 
@@ -1385,7 +1142,7 @@ public final class StormClickGuiScreen extends Screen {
 
 					drawFigmaCheckbox(graphics, cx, cy + 0.8f, 9.2f, mm.chipAnims[j], theme, alpha);
 					int txtCol = Color4.lerp(Color4.ofArgb(COL_TEXT_TERTIARY), Color4.ofArgb(COL_TEXT_STRONG), mm.chipAnims[j]).mulAlpha(alpha).toArgb();
-					MsdfFonts.MEDIUM.drawClippedFade(graphics, opt, cx + 13.5f, cy + 1.9f, 5.8f, txtCol, cx + 13.5f, cx + colW, 5f);
+					MsdfFonts.MEDIUM.drawClippedFade(graphics, StormLang.option(opt), cx + 13.5f, cy + 1.9f, 5.8f, txtCol, cx + 13.5f, cx + colW, 5f);
 
 					if (interactive) {
 						this.clickZones.add(new ClickZone(cx, cy, colW, 12.5f, true, btn -> {
@@ -1401,7 +1158,7 @@ public final class StormClickGuiScreen extends Screen {
 				cs.displayBri = AnimUtil.damp(cs.displayBri, cs.getBrightness(), 18f, dt);
 				cs.displayAlpha = AnimUtil.damp(cs.displayAlpha, cs.getAlpha(), 18f, dt);
 
-				MsdfFonts.MEDIUM.draw(graphics, cs.getName(), x, curY + 2.0f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
+				MsdfFonts.MEDIUM.draw(graphics, StormLang.settingName(cs.getName()), x, curY + 2.0f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
 				Color4 col = cs.getColor();
 				Render2D.circle(x + w - 5f, curY + 5.5f, 4.4f)
 					.color(col)
@@ -1462,7 +1219,7 @@ public final class StormClickGuiScreen extends Screen {
 					.color(Color4.lerp(theme.controlSurface().withAlpha(0.82f), theme.controlActiveSurface(), as.hoverAnim))
 					.alpha(alpha)
 					.draw(graphics);
-				MsdfFonts.MEDIUM.drawCenteredXY(graphics, as.getButtonLabel(), x + w * 0.5f, curY + 7.5f, 6.0f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
+				MsdfFonts.MEDIUM.drawCenteredXY(graphics, StormLang.actionLabel(as.getButtonLabel()), x + w * 0.5f, curY + 7.5f, 6.0f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
 				if (interactive) {
 					this.clickZones.add(new ClickZone(x, curY, w, 15f, true, btn -> {
 						if (btn == 0) as.trigger();
@@ -1598,7 +1355,7 @@ public final class StormClickGuiScreen extends Screen {
 					.draw(graphics);
 			}
 			int txtCol = active ? COL_TEXT_STRONG : COL_TEXT_PLACEHOLDER;
-			String trunc = MsdfFonts.MEDIUM.truncate(opt, 5.7f, tabW - 3.5f);
+			String trunc = MsdfFonts.MEDIUM.truncate(StormLang.option(opt), 5.7f, tabW - 3.5f);
 			MsdfFonts.MEDIUM.drawCenteredXY(graphics, trunc, tx + tabW * 0.5f, y + segH * 0.5f, 5.7f, Color4.ofArgb(txtCol).mulAlpha(alpha).toArgb());
 
 			if (onSelect != null) {
@@ -1617,7 +1374,8 @@ public final class StormClickGuiScreen extends Screen {
 	) {
 		MsdfFonts.MEDIUM.draw(graphics, label, x, y + 3.2f, 6.2f, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha).toArgb());
 
-		float pillW = 56f;
+		String shownCurrent = StormLang.option(currentValue);
+		float pillW = Math.max(56f, MsdfFonts.MEDIUM.width(shownCurrent, 5.9f) + 18f);
 		float pillH = 14.0f;
 		float pillX = x + w - pillW;
 		boolean hov = isInsideContent(mouseX, mouseY) && isInside(mouseX, mouseY, pillX, y, pillW, pillH);
@@ -1627,7 +1385,7 @@ public final class StormClickGuiScreen extends Screen {
 			.color(hov || open ? theme.controlActiveSurface().withAlpha(0.85f) : theme.controlSurface().withAlpha(0.82f))
 			.alpha(alpha)
 			.draw(graphics);
-		MsdfFonts.MEDIUM.draw(graphics, currentValue, pillX + 6.5f, y + (pillH - MsdfFonts.MEDIUM.capHeight(5.9f)) * 0.5f, 5.9f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
+		MsdfFonts.MEDIUM.draw(graphics, shownCurrent, pillX + 6.5f, y + (pillH - MsdfFonts.MEDIUM.capHeight(5.9f)) * 0.5f, 5.9f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
 		drawChevronIcon(graphics, pillX + pillW - 7.5f, y + pillH * 0.5f, openAnim, Color4.ofArgb(COL_TEXT_SECONDARY).mulAlpha(alpha));
 
 		this.clickZones.add(new ClickZone(pillX, y, pillW, pillH, true, btn -> {
@@ -1689,7 +1447,7 @@ public final class StormClickGuiScreen extends Screen {
 						.draw(graphics);
 				}
 				MsdfFonts.MEDIUM.draw(
-					graphics, opt, x + 6.5f, oy + (rowH - 1.2f - MsdfFonts.MEDIUM.capHeight(5.9f)) * 0.5f, 5.9f,
+					graphics, StormLang.option(opt), x + 6.5f, oy + (rowH - 1.2f - MsdfFonts.MEDIUM.capHeight(5.9f)) * 0.5f, 5.9f,
 					Color4.ofArgb(sel ? COL_TEXT_PRIMARY : (hov ? COL_TEXT_STRONG : COL_TEXT_SECONDARY)).mulAlpha(da).toArgb()
 				);
 				if (sel) {
@@ -1746,11 +1504,7 @@ public final class StormClickGuiScreen extends Screen {
 	}
 
 	private static String timeGreeting() {
-		int h = LocalTime.now().getHour();
-		if (h >= 5 && h < 12) return "Good morning";
-		if (h >= 12 && h < 18) return "Good afternoon";
-		if (h >= 18 && h < 23) return "Good evening";
-		return "Good night";
+		return StormLang.timeGreeting(LocalTime.now().getHour());
 	}
 
 	// =========================================================================
@@ -1763,6 +1517,22 @@ public final class StormClickGuiScreen extends Screen {
 			double mx = event.x();
 			double my = event.y();
 			int btn = event.button();
+
+			if (this.searchFocused) {
+				for (int i = this.overlayClickZones.size() - 1; i >= 0; i--) {
+					ClickZone z = this.overlayClickZones.get(i);
+					if (isInside(mx, my, z.x, z.y, z.w, z.h)) {
+						z.onClick.accept(btn);
+						return true;
+					}
+				}
+				if (SearchOverlayEngine.isInsidePopup(mx, my)) {
+					return true;
+				}
+				this.searchFocused = false;
+				return true;
+			}
+
 			this.searchFocused = false;
 
 			for (int i = this.overlayClickZones.size() - 1; i >= 0; i--) {
@@ -1865,6 +1635,10 @@ public final class StormClickGuiScreen extends Screen {
 
 	@Override
 	public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+		if (this.searchFocused) {
+			SearchOverlayEngine.onScroll(scrollY);
+			return true;
+		}
 		if (isInsideContent(mouseX, mouseY) && this.maxScroll > 0f) {
 			this.scrollTarget = Math.clamp(this.scrollTarget - (float) scrollY * 28f, 0f, this.maxScroll);
 			return true;
@@ -1890,7 +1664,11 @@ public final class StormClickGuiScreen extends Screen {
 				return true;
 			}
 			if (key == GLFW.GLFW_KEY_F && (event.modifiers() & GLFW.GLFW_MOD_CONTROL) != 0) {
-				this.searchFocused = true;
+				closeAllDropdowns();
+				this.searchFocused = !this.searchFocused;
+				if (this.searchFocused) {
+					SearchOverlayEngine.onOpened();
+				}
 				return true;
 			}
 			if (this.searchFocused) {
@@ -1898,11 +1676,45 @@ public final class StormClickGuiScreen extends Screen {
 					this.searchFocused = false;
 					return true;
 				}
-				if (key == GLFW.GLFW_KEY_BACKSPACE && !this.searchQuery.isEmpty()) {
-					this.searchQuery = this.searchQuery.substring(0, this.searchQuery.length() - 1);
-					this.scrollTarget = 0f;
+				if (key == GLFW.GLFW_KEY_UP) {
+					SearchOverlayEngine.moveSelection(-1);
 					return true;
 				}
+				if (key == GLFW.GLFW_KEY_DOWN) {
+					SearchOverlayEngine.moveSelection(1);
+					return true;
+				}
+				if (key == GLFW.GLFW_KEY_ENTER || key == GLFW.GLFW_KEY_KP_ENTER) {
+					SearchOverlayEngine.SearchEntry sel = SearchOverlayEngine.getSelectedEntry();
+					if (sel != null) {
+						boolean shouldClose = SearchOverlayEngine.activateEntry(sel, mod -> {
+							NavTab targetTab = NavTab.RENDER;
+							if (SearchOverlayEngine.isUtility(mod)) {
+								targetTab = NavTab.UTILS;
+							} else if (mod.getCategory() == Category.HUD) {
+								targetTab = NavTab.HUD;
+							} else if (mod.getCategory() == Category.WORLD) {
+								targetTab = NavTab.WORLD;
+							}
+							switchTab(targetTab);
+						});
+						if (shouldClose) {
+							this.searchFocused = false;
+						}
+					} else {
+						this.searchFocused = false;
+					}
+					return true;
+				}
+				String edited = SearchInputHotkeys.handleKey(key, event.modifiers(), this.searchQuery);
+				if (edited != null) {
+					if (!edited.equals(this.searchQuery)) {
+						this.searchQuery = edited;
+						this.scrollTarget = 0f;
+					}
+					return true;
+				}
+				return true;
 			}
 			if (key == GLFW.GLFW_KEY_RIGHT_SHIFT) {
 				onClose();
@@ -1916,9 +1728,12 @@ public final class StormClickGuiScreen extends Screen {
 	public boolean charTyped(CharacterEvent event) {
 		return SafeRenderGuard.runInput("ClickGUI.char", () -> {
 			if (this.bindingModule != null) return true;
-			if (this.searchFocused && event.isAllowedChatCharacter() && this.searchQuery.length() < 28) {
-				this.searchQuery += event.codepointAsString();
-				this.scrollTarget = 0f;
+			if (this.searchFocused && event.isAllowedChatCharacter()) {
+				String next = SearchInputHotkeys.applyTypedChar(this.searchQuery, event.codepointAsString());
+				if (!next.equals(this.searchQuery)) {
+					this.searchQuery = next;
+					this.scrollTarget = 0f;
+				}
 				return true;
 			}
 			return super.charTyped(event);

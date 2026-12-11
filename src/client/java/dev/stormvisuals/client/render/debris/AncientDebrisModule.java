@@ -40,14 +40,14 @@ public final class AncientDebrisModule {
 	}
 
 	public static int getColorArgb() {
-		if (colorSetting == null) {
-			return 0xFFFFFFFF;
-		}
-		return colorSetting.getColor().toArgb();
+		// Перекраска выполняется напрямую в атласе текстур (AncientDebrisAtlasUpdater),
+		// поэтому для ванильного ModelBlockRendererMixin возвращаем нейтральный белый цвет,
+		// чтобы избежать двойного затемнения без Sodium.
+		return 0xFFFFFFFF;
 	}
 
 	/**
-	 * Отслеживает изменение состояния модуля или цвета и перестраивает чанки.
+	 * Отслеживает изменение состояния модуля или цвета и обновляет спрайты в атласе.
 	 */
 	public static void tick(Minecraft mc) {
 		if (module == null || colorSetting == null) {
@@ -55,12 +55,8 @@ public final class AncientDebrisModule {
 		}
 		boolean enabled = module.isEnabled();
 		int argb = colorSetting.getColor().toArgb();
-		if (enabled != lastEnabled || (enabled && argb != lastArgb)) {
-			lastEnabled = enabled;
-			lastArgb = argb;
-			if (mc.level != null && mc.levelRenderer != null) {
-				mc.levelRenderer.clearVisibleSections();
-			}
-		}
+		lastEnabled = enabled;
+		lastArgb = argb;
+		AncientDebrisAtlasUpdater.tick(mc, enabled, argb);
 	}
 }

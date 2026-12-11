@@ -2,8 +2,11 @@ package dev.stormvisuals.client.config;
 
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.stormvisuals.client.StormVisualsClient;
 import dev.stormvisuals.client.gui.ThemeManager;
+import dev.stormvisuals.client.gui.menu.MenuFrameRate;
 import dev.stormvisuals.client.hud.HudDragManager;
 import dev.stormvisuals.client.hud.HudDragManager.HudWidgetId;
 import dev.stormvisuals.client.hud.HudDragManager.WidgetState;
@@ -67,7 +70,8 @@ public final class ClientConfig {
 				return;
 			}
 			String json = Files.readString(p, StandardCharsets.UTF_8);
-			ConfigData data = GSON.fromJson(json, ConfigData.class);
+			JsonObject root = JsonParser.parseString(json).getAsJsonObject();
+			ConfigData data = GSON.fromJson(root, ConfigData.class);
 			if (data == null) {
 				return;
 			}
@@ -75,6 +79,10 @@ public final class ClientConfig {
 			// 1. Restore Theme preferences
 			if (data.ui != null) {
 				ThemeManager tm = ThemeManager.get();
+				// Keep the live UiData schema stable for HotSwap and Gson's cached adapters.
+				var fps = root.getAsJsonObject("ui").get("menuFps");
+				MenuFrameRate.restore(fps != null && fps.isJsonPrimitive() && fps.getAsJsonPrimitive().isNumber()
+					? fps.getAsInt() : 60);
 				tm.setActiveIndexSilent(data.ui.themeIndex);
 				tm.uiCornerRadius = Math.clamp(data.ui.cornerRadius, 6f, 18f);
 				tm.glowStrength = Math.clamp(data.ui.glowStrength, 0f, 1f);
@@ -83,7 +91,7 @@ public final class ClientConfig {
 				if (data.ui.styleMode != null) tm.styleMode = data.ui.styleMode;
 				if (data.ui.openAnimMode != null) tm.openAnimMode = data.ui.openAnimMode;
 				if (data.ui.backgroundMode != null) tm.backgroundMode = data.ui.backgroundMode;
-				if (data.ui.uiScale >= 0.80f && data.ui.uiScale <= 1.20f) tm.uiScale = data.ui.uiScale;
+				if (data.ui.uiScale >= 0.75f && data.ui.uiScale <= 1.20f) tm.uiScale = Math.min(1.15f, data.ui.uiScale);
 				if (data.ui.animSpeed >= 0.45f && data.ui.animSpeed <= 2.20f) tm.animSpeed = data.ui.animSpeed;
 				tm.autosave = data.ui.autosave;
 			}
@@ -234,7 +242,9 @@ public final class ClientConfig {
 
 			Path p = configPath();
 			Files.createDirectories(p.getParent());
-			Files.writeString(p, GSON.toJson(data), StandardCharsets.UTF_8);
+			JsonObject root = GSON.toJsonTree(data).getAsJsonObject();
+			root.getAsJsonObject("ui").addProperty("menuFps", MenuFrameRate.get());
+			Files.writeString(p, GSON.toJson(root), StandardCharsets.UTF_8);
 			dirty = false;
 		} catch (Exception e) {
 			StormVisualsClient.LOGGER.error("Failed to save StormVisuals config", e);
