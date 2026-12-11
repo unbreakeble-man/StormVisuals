@@ -1,6 +1,5 @@
-<p align="center">
-  <img src="docs/stormvisuals.svg" width="100%" alt="StormVisuals — Настраиваемый HUD и визуальные эффекты для Minecraft 26.2 на Fabric">
-</p>
+<h1 align="center">StormVisuals</h1>
+<p align="center">Minecraft 26.2 &nbsp; · &nbsp; Fabric &nbsp; · &nbsp; Клиентский мод</p>
 
 <p align="center">
   <a href="#установка"><strong>Установка</strong></a> &nbsp; · &nbsp;

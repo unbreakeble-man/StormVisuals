@@ -1,6 +1,5 @@
-<p align="center">
-  <img src="docs/stormvisuals.svg" width="100%" alt="StormVisuals — Custom HUD and visual effects for Minecraft 26.2 on Fabric">
-</p>
+<h1 align="center">StormVisuals</h1>
+<p align="center">Minecraft 26.2 &nbsp; · &nbsp; Fabric &nbsp; · &nbsp; Client-side</p>
 
 <p align="center">
   <a href="#get-started"><strong>Installation</strong></a> &nbsp; · &nbsp;
