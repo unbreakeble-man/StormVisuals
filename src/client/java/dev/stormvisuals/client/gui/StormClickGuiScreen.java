@@ -16,6 +16,7 @@ import dev.stormvisuals.client.module.ModuleManager;
 import dev.stormvisuals.client.module.Setting;
 import dev.stormvisuals.client.module.VisualModule;
 import dev.stormvisuals.client.render.BorderAlign;
+import dev.stormvisuals.client.render.ClickGuiLayer;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
 import dev.stormvisuals.client.render.font.MsdfFonts;
@@ -143,7 +144,6 @@ public final class StormClickGuiScreen extends Screen {
 
 	@Override
 	public void onClose() {
-		CustomAccent.expanded = false;
 		this.bindingModule = null;
 		this.searchFocused = false;
 		this.activeSliderId = null;
@@ -163,18 +163,19 @@ public final class StormClickGuiScreen extends Screen {
 		SafeRenderGuard.renderStatusOverlay(graphics);
 	}
 
-	private void renderSafe(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+	private void renderSafe(GuiGraphicsExtractor output, int mouseX, int mouseY) {
 		long now = System.nanoTime();
-		float rawDt = this.lastFrameNanos == 0L
+		boolean firstFrame = this.lastFrameNanos == 0L;
+		float rawDt = firstFrame
 			? (1.0f / 60.0f)
 			: Math.clamp((now - this.lastFrameNanos) / 1_000_000_000.0f, 0.0005f, 0.05f);
 		this.lastFrameNanos = now;
 		float time = (now % 1_000_000_000_000L) / 1_000_000_000.0f;
 
 		ThemeManager tm = ThemeManager.get();
-		GuiTheme theme = tm.active();
 		DesignConfig d = DesignConfig.get();
 		float dt = rawDt * Math.clamp(tm.animSpeed, 0.45f, 2.2f);
+		GuiTheme theme = SettingsMotion.step(tm, dt, firstFrame);
 
 		this.clickZones.clear();
 		this.overlayClickZones.clear();
@@ -185,18 +186,21 @@ public final class StormClickGuiScreen extends Screen {
 
 		boolean useScaleAnim = "Scale".equalsIgnoreCase(tm.openAnimMode);
 		if (this.closing) {
-			this.openProgress = Math.max(0f, this.openProgress - dt / 0.17f);
+			this.openProgress = Math.max(0f, this.openProgress - dt / 0.20f);
 			if (this.openProgress <= 0.01f) {
+				CustomAccent.expanded = false;
 				if (this.minecraft != null) {
 					this.minecraft.gui.setScreen(this.parent);
 				}
 				return;
 			}
 		} else {
-			this.openProgress = Math.min(1f, this.openProgress + dt / (useScaleAnim ? 0.34f : 0.24f));
+			this.openProgress = Math.min(1f, this.openProgress + dt / (useScaleAnim ? 0.29f : 0.24f));
 		}
 		float p = this.openProgress;
-		float easedOpen = useScaleAnim ? p * (2f - p) : p * p * (3f - 2f * p);
+		float opacity = p * p * (3f - 2f * p);
+		GuiGraphicsExtractor graphics = p < 1f ? ClickGuiLayer.begin(output, mouseX, mouseY) : output;
+		float easedOpen = graphics == output ? opacity : 1f;
 		this.tabFade = AnimUtil.damp(this.tabFade, 1f, 12f, dt);
 		this.scrollCurrent = AnimUtil.damp(this.scrollCurrent, this.scrollTarget, 14f, dt);
 
@@ -224,16 +228,14 @@ public final class StormClickGuiScreen extends Screen {
 		this.winX = Math.clamp(baseCenterX + this.dragOffsetX, 8f, Math.max(8f, this.width - this.winW - 8f));
 		this.winY = Math.clamp(baseCenterY + this.dragOffsetY, 8f, Math.max(8f, this.height - this.winH - 8f));
 
-		boolean animatingOpen = p < 1f;
+		boolean animatingOpen = useScaleAnim && p < 1f;
 		if (animatingOpen) {
 			float t = 1f - p;
-			float zoom = this.closing ? t * t : t * t * (2.45f * t - 1.45f);
-			float s = useScaleAnim ? 1f - 0.16f * zoom : 1f;
-			float rise = useScaleAnim ? 0f : 13f * t * t * t;
+			float s = 1f - 0.14f * t * t;
 			float cx = this.winX + this.winW * 0.5f;
 			float cy = this.winY + this.winH * 0.5f;
 			graphics.pose().pushMatrix();
-			graphics.pose().translate(cx, cy + rise);
+			graphics.pose().translate(cx, cy);
 			graphics.pose().scale(s, s);
 			graphics.pose().translate(-cx, -cy);
 		}
@@ -387,6 +389,7 @@ public final class StormClickGuiScreen extends Screen {
 				graphics.pose().popMatrix();
 			}
 		}
+		if (graphics != output) ClickGuiLayer.submit(output, opacity);
 	}
 
 	// =========================================================================
@@ -637,12 +640,23 @@ public final class StormClickGuiScreen extends Screen {
 		AppearancePanel panel = AppearancePanel.get(this);
 		float totalH = panel.render(graphics, theme, tm, x, y - this.scrollCurrent, w, h,
 			cardFillAlpha, isInsideContent(mouseX, mouseY), this.activeSliderId);
-		if (CustomAccent.expanded) {
+		float reveal = SettingsMotion.expansion;
+		if (reveal > 0f) {
 			float padX = x + 9f, padY = y - this.scrollCurrent + CustomAccent.ROW;
 			float padW = w - 64f;
-			CustomAccent.draw(graphics, padX, padY, padW, alpha * this.tabFade);
-			this.picker2DZones.add(new Picker2DZone("th_color", padX, padY, padW, CustomAccent.PAD_HEIGHT, true, CustomAccent::setPad));
-			this.sliderZones.add(new SliderZone("th_hue", padX, padY + CustomAccent.PAD_HEIGHT + 3f, padW, 10f, 0f, 1f, true, CustomAccent::setHue));
+			float revealH = (CustomAccent.PAD_HEIGHT + 17f) * reveal;
+			graphics.enableScissor((int) x, (int) padY - 4, (int) Math.ceil(x + w), (int) Math.ceil(padY + revealH));
+			try {
+				CustomAccent.draw(graphics, padX, padY, padW, alpha * this.tabFade * reveal);
+			} finally {
+				graphics.disableScissor();
+			}
+			if (CustomAccent.expanded && revealH >= CustomAccent.PAD_HEIGHT) {
+				this.picker2DZones.add(new Picker2DZone("th_color", padX, padY, padW, CustomAccent.PAD_HEIGHT, true, CustomAccent::setPad));
+				if (revealH >= CustomAccent.PAD_HEIGHT + 13f) {
+					this.sliderZones.add(new SliderZone("th_hue", padX, padY + CustomAccent.PAD_HEIGHT + 3f, padW, 10f, 0f, 1f, true, CustomAccent::setHue));
+				}
+			}
 		}
 		for (var b : panel.buttons) {
 			this.clickZones.add(new ClickZone(b.x(), b.y(), b.w(), b.h(), true, b.click()));

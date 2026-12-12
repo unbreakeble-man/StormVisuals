@@ -13,6 +13,7 @@ import com.mojang.blaze3d.textures.GpuSampler;
 import com.mojang.blaze3d.textures.GpuTexture;
 import com.mojang.blaze3d.textures.GpuTextureView;
 import dev.stormvisuals.client.mixin.RenderTargetAccessor;
+import dev.stormvisuals.client.render.ClickGuiLayer;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.core.SdfShapeRenderState;
 import dev.stormvisuals.client.render.core.ShapeDataAtlas;
@@ -350,6 +351,7 @@ public final class GaussianBlurEngine {
 	 */
 	public void executeIfNeeded() {
 		if (!this.requestedThisFrame) {
+			ClickGuiLayer.renderPending();
 			return;
 		}
 		RenderTarget mainTarget = Minecraft.getInstance().gameRenderer.mainRenderTarget();
@@ -375,6 +377,7 @@ public final class GaussianBlurEngine {
 
 		runBlurPass(encoder, "StormBlur Horizontal", StormRenderPipelines.GAUSSIAN_BLUR_H, worldView, this.pingView);
 		runBlurPass(encoder, "StormBlur Vertical", StormRenderPipelines.GAUSSIAN_BLUR_V, this.pingView, this.pongView);
+		ClickGuiLayer.renderPending();
 	}
 
 	private void runBlurPass(
@@ -408,6 +411,7 @@ public final class GaussianBlurEngine {
 	}
 
 	public void close() {
+		ClickGuiLayer.close();
 		releaseTextures();
 		if (this.linearSampler != null) {
 			this.linearSampler.close();

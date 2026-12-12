@@ -67,7 +67,7 @@ final class AppearancePanel {
 		buttons.clear();
 		sliders.clear();
 		if (!inContent) mx = my = -1;
-		float paletteH = CustomAccent.ROW + (CustomAccent.expanded ? CustomAccent.PAD_HEIGHT + 17f : 0f);
+		float paletteH = CustomAccent.ROW + (CustomAccent.PAD_HEIGHT + 17f) * SettingsMotion.expansion;
 		themePicker(g, tm, x, y, w, paletteH);
 		float gap = 6f;
 		float col = (w - gap) * 0.5f;
@@ -147,21 +147,28 @@ final class AppearancePanel {
 			boolean pointed = inside(left, cy - 8f, step, 16f);
 			boolean custom = i == CustomAccent.INDEX;
 			float over = pointed ? 1f : 0f;
-			if (!custom) {
+			if (custom) {
+				SettingsMotion.customHover = AnimUtil.damp(SettingsMotion.customHover, over, 22f, dt);
+				over = SettingsMotion.customHover;
+			} else {
 				hover[i] = AnimUtil.damp(hover[i], over, 22f, dt);
 				over = hover[i];
 			}
-			Color4 color = colors.get(i).primary();
-			if (tm.getActiveIndex() == i) {
-				Render2D.ring(cx, cy, r + 1.9f, 1f).color(Color4.lerp(color, Color4.WHITE, 0.45f)).alpha(alpha).draw(g);
+			float active = SettingsMotion.selected(i);
+			Color4 color = custom && tm.getActiveIndex() == i ? accent : colors.get(i).primary();
+			if (active > 0.005f) {
+				Render2D.ring(cx, cy, r + 1.1f + 0.8f * active + 0.35f * over, 1f)
+					.color(Color4.lerp(color, Color4.WHITE, 0.45f)).alpha(alpha * active).draw(g);
 			}
-			Render2D.circle(cx, cy, r + over * 0.5f).color(color).alpha(alpha).draw(g);
+			float pulse = active * (1f - active);
+			Render2D.circle(cx, cy, r + over * 0.65f - 1.8f * pulse).color(color).alpha(alpha).draw(g);
 			if (custom) {
-				Color4 ink = (color.r() * 0.3f + color.g() * 0.6f + color.b() * 0.1f > 0.56f
-					? Color4.BLACK : Color4.WHITE).mulAlpha(alpha);
+				float brightness = color.r() * 0.3f + color.g() * 0.6f + color.b() * 0.1f;
+				Color4 ink = Color4.lerp(Color4.WHITE, Color4.BLACK, (brightness - 0.49f) / 0.14f).mulAlpha(alpha);
 				Render2D.rect(cx - 2.3f, cy - 0.55f, 4.6f, 1.1f).radius(0.5f).color(ink).draw(g);
-				if (!CustomAccent.expanded) {
-					Render2D.rect(cx - 0.55f, cy - 2.3f, 1.1f, 4.6f).radius(0.5f).color(ink).draw(g);
+				float arm = 2.3f * (1f - SettingsMotion.expansion);
+				if (arm > 0.55f) {
+					Render2D.rect(cx - 0.55f, cy - arm, 1.1f, 2f * arm).radius(0.5f).color(ink).draw(g);
 				}
 			}
 			int index = i;
@@ -203,10 +210,11 @@ final class AppearancePanel {
 			.borderAlign(BorderAlign.INNER).alpha(alpha).draw(g);
 		for (int i = 0; i < names.length; i++) {
 			float left = x + 1.5f + part * i;
-			boolean over = inside(left, y, part, h);
-			Color4 ink = selected == i || over ? TEXT : Color4.ofArgb(0xFFA3AEBF);
-			if (over && selected != i) {
-				Render2D.rect(left, y + 1.5f, part, h - 3f).radius(4f).color(0x10FFFFFF).alpha(alpha).draw(g);
+			float over = SettingsMotion.hover(id, i, inside(left, y, part, h));
+			float weight = Math.max(0f, 1f - Math.abs(indicator[id] - i));
+			Color4 ink = Color4.lerp(Color4.ofArgb(0xFFA3AEBF), TEXT, Math.max(weight, over));
+			if (over > 0.005f) {
+				Render2D.rect(left, y + 1.5f, part, h - 3f).radius(4f).color(0x10FFFFFF).alpha(alpha * over * (1f - weight)).draw(g);
 			}
 			float size = Math.clamp(6.1f * (part - 3f) / Math.max(1f, MsdfFonts.MEDIUM.width(names[i], 6.1f)), 5f, 6.1f);
 			String shown = MsdfFonts.MEDIUM.truncate(names[i], size, part - 2f);
@@ -218,16 +226,16 @@ final class AppearancePanel {
 
 	private void slider(GuiGraphicsExtractor g, int id, String key, float x, float y, float w, String name,
 						float value, float min, float max, String readout, String dragging, Consumer<Float> change) {
-		boolean active = key.equals(dragging) || inside(x - 3f, y + 8f, w + 6f, 11f);
+		float active = SettingsMotion.slider(id, key.equals(dragging) || inside(x - 3f, y + 8f, w + 6f, 11f));
 		label(g, name, x, y + 4f);
 		MsdfFonts.SEMIBOLD.drawRight(g, readout, x + w, y + 4f - MsdfFonts.SEMIBOLD.capHeight(6.4f) * 0.5f,
-			6.4f, Color4.lerp(TEXT, accent, active ? 0.55f : 0.13f).mulAlpha(alpha).toArgb());
+			6.4f, Color4.lerp(TEXT, accent, 0.13f + 0.42f * active).mulAlpha(alpha).toArgb());
 		float target = Math.clamp((value - min) / (max - min), 0f, 1f);
 		display[id] = display[id] < 0f ? target : AnimUtil.damp(display[id], target, 24f, dt);
 		float track = w;
 		float filled = display[id] * track;
 		float cy = y + 13f;
-		float thickness = active ? 2.8f : 2.2f;
+		float thickness = 2.2f + 0.6f * active;
 		Render2D.rect(x, cy - thickness / 2f, track, thickness).radius(thickness / 2f).color(0x22FFFFFF).alpha(alpha).draw(g);
 		if (filled > 0.5f) Render2D.rect(x, cy - thickness / 2f, filled, thickness).radius(thickness / 2f).color(accent).alpha(alpha).draw(g);
 		sliders.add(new Slider(key, x, cy - 5.5f, track, min, max, change));

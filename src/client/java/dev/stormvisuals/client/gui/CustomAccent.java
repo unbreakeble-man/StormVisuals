@@ -54,11 +54,13 @@ public final class CustomAccent {
 	}
 
 	static void draw(GuiGraphicsExtractor g, float x, float y, float w, float alpha) {
-		Color4 pure = Color4.hsb(hue, 1f, 1f, 1f);
+		SettingsMotion.picker(hue, saturation, value);
+		Color4 pure = Color4.hsb(SettingsMotion.hue, 1f, 1f, 1f);
+		Color4 shown = Color4.hsb(SettingsMotion.hue, SettingsMotion.saturation, SettingsMotion.value, 1f);
 		Render2D.rect(x, y, w, PAD_HEIGHT).radius(4f)
 			.cornerColors(Color4.WHITE, pure, Color4.BLACK, Color4.BLACK).alpha(alpha).draw(g);
-		float cx = x + saturation * w;
-		float cy = y + (1f - value) * PAD_HEIGHT;
+		float cx = x + SettingsMotion.saturation * w;
+		float cy = y + (1f - SettingsMotion.value) * PAD_HEIGHT;
 		Render2D.ring(cx, cy, 3.4f, 1.7f).color(0xC0000000).alpha(alpha).draw(g);
 		Render2D.ring(cx, cy, 3f, 1f).color(Color4.WHITE).alpha(alpha).draw(g);
 		float barY = y + PAD_HEIGHT + 6f;
@@ -70,9 +72,9 @@ public final class CustomAccent {
 				.gradientHorizontal(Color4.hsb(i / 6f, 1f, 1f, 1f), Color4.hsb((i + 1) / 6f, 1f, 1f, 1f))
 				.alpha(alpha).draw(g);
 		}
-		Render2D.rect(x + hue * w - 0.8f, barY - 1f, 1.6f, 6f).radius(0.8f).color(Color4.WHITE).alpha(alpha).draw(g);
+		Render2D.rect(x + SettingsMotion.hue * w - 0.8f, barY - 1f, 1.6f, 6f).radius(0.8f).color(Color4.WHITE).alpha(alpha).draw(g);
 		float mid = x + w + 28f;
-		Render2D.rect(mid - 19f, y, 38f, 29f).radius(5f).color(rgb).border(0.6f, 0x50FFFFFF).alpha(alpha).draw(g);
+		Render2D.rect(mid - 19f, y, 38f, 29f).radius(5f).color(shown).border(0.6f, 0x50FFFFFF).alpha(alpha).draw(g);
 		MsdfFonts.SEMIBOLD.drawCenteredXY(g, String.format(Locale.ROOT, "#%06X", rgb & 0xFFFFFF),
 			mid, y + 39f, 6.5f, Color4.WHITE.mulAlpha(alpha).toArgb());
 	}
