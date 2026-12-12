@@ -215,13 +215,9 @@ public final class StormClickGuiScreen extends Screen {
 			this.uiScaleDisplay = AnimUtil.damp(this.uiScaleDisplay, tm.uiScale, 19f, rawDt);
 		}
 		float scaleFactor = Math.clamp(this.uiScaleDisplay, 0.75f, 1.15f);
-		float baseWidth = Math.clamp(this.width * 0.51f, 330f, 390f);
-		// Keep the low end of the scale slider usable without collapsing the two-column grid.
-		float scaledWidth = scaleFactor < 1f
-			? baseWidth - (1f - scaleFactor) * Math.min(baseWidth, (baseWidth - 310f) * 4f)
-			: baseWidth * scaleFactor;
-		this.winW = Math.min(this.width - 16f, scaledWidth);
-		this.winH = Math.min(this.height - 16f, Math.max(216f, this.winW / 1.63f));
+		float baseWidth = Math.clamp(this.width * 0.55f, 330f, 445f);
+		this.winW = Math.min(this.width - 16f, Math.max(330f, baseWidth * scaleFactor));
+		this.winH = Math.min(this.height - 16f, Math.max(220f, this.winW / 1.48f));
 
 		float baseCenterX = (this.width - this.winW) * 0.5f;
 		float baseCenterY = (this.height - this.winH) * 0.5f;
@@ -416,7 +412,7 @@ public final class StormClickGuiScreen extends Screen {
 		// Nav categories: Render, HUD, World, Utils
 		float curY = y + 34f;
 		float rowH = 16.5f;
-		float rowGap = Math.clamp((h - 195f) / 7f, 0f, 3f);
+		float rowGap = 3.0f;
 
 		for (NavTab tab : new NavTab[] { NavTab.RENDER, NavTab.HUD, NavTab.WORLD, NavTab.UTILS }) {
 			drawSidebarItem(graphics, tab, x, curY, w, rowH, theme, alpha, dt, mouseX, mouseY);
