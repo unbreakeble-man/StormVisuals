@@ -22,8 +22,8 @@ import java.util.List;
 public final class NotificationManager {
 	private static final NotificationManager INSTANCE = new NotificationManager();
 	private static final int MAX_VISIBLE = 6;
-	private static final float BAR_WIDTH = 128f;
-	private static final float BAR_HEIGHT = 16f;
+	private static final float BAR_WIDTH = 140f;
+	private static final float BAR_HEIGHT = 17f;
 	private static final float ROW_STEP = BAR_HEIGHT + 3f;
 
 	public enum Type {
@@ -88,14 +88,16 @@ public final class NotificationManager {
 
 	public synchronized void push(String key, String title, String message, Type type, float durationSec) {
 		long now = System.nanoTime();
-		for (Entry e : this.entries) {
-			if (e.key.equals(key)) {
-				e.title = title;
-				e.message = message;
-				e.type = type;
-				e.durationSec = Math.max(0.8f, durationSec);
-				e.createdNanos = now;
-				return;
+		// Each toggle gets its own row. Only repeated informational messages refresh in place.
+		if (type == Type.INFO) {
+			for (Entry e : this.entries) {
+				if (e.type == Type.INFO && e.key.equals(key)) {
+					e.title = title;
+					e.message = message;
+					e.durationSec = Math.max(0.8f, durationSec);
+					e.createdNanos = now;
+					return;
+				}
 			}
 		}
 		this.entries.add(new Entry(key, title, message, type, Math.max(0.8f, durationSec)));
@@ -123,8 +125,8 @@ public final class NotificationManager {
 		this.entries.removeIf(e -> {
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
 			boolean expired = elapsed >= e.durationSec;
-			e.anim = AnimUtil.damp(e.anim, expired ? 0f : 1f, expired ? 13f : 15f, dt);
-			return expired && e.anim <= 0.015f;
+			e.anim = Math.clamp(e.anim + (expired ? -dt / 0.19f : dt / 0.36f), 0f, 1f);
+			return expired && e.anim == 0f;
 		});
 
 		float width = Math.min(BAR_WIDTH, guiW - 16f);
@@ -136,37 +138,58 @@ public final class NotificationManager {
 
 		float height = BAR_HEIGHT + Math.max(0, count - 1) * ROW_STEP;
 		WidgetState widget = drag.updateWidget(HudWidgetId.NOTIFICATIONS,
-			(guiW - width) * 0.5f, (guiH - height) * 0.5f, width, height, guiW, guiH, dt);
+			(guiW - width) * 0.5f, (guiH - BAR_HEIGHT) * 0.5f, width, height, guiW, guiH, dt);
 		float x = widget.renderX;
 		float y = widget.renderY;
 		float highlight = Math.max(widget.hoverAnim * 0.55f, widget.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
 		if (count == 0) {
-			drawBar(graphics, tm, bg, theme.primary(), StormLang.t("notif.title"), StormLang.t("notif.preview"),
+			String sample = StormLang.tr("Пример уведомлений", "Sample notification", "Przykładowe powiadomienie");
+			drawBar(graphics, tm, bg, theme.primary(), sample, null,
 				x, y, width, this.chatPreviewAlpha, 0f, highlight);
 			return;
 		}
 
+		float nextRowY = -Math.min(y, ROW_STEP);
 		for (int i = 0; i < count; i++) {
 			Entry e = this.entries.get(count - 1 - i);
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
-			float remain = Math.clamp(1f - elapsed / e.durationSec, 0f, 1f);
-			float alpha = AnimUtil.easeOutCubic(e.anim);
+			boolean exiting = elapsed >= e.durationSec;
+			float remain = exiting ? 0f : 1f - elapsed / e.durationSec;
+			// Use the same opacity curve in both directions if a toggle interrupts dismissal.
+			float alpha = e.anim * (2f - e.anim);
+			// Ease out past the resting position, then settle. Exit without a second bounce.
+			float t = 1f - e.anim;
+			float offset = exiting ? t * t * 0.4f : t * t * (2.35f * t - 1.35f);
+			float scale = 1f - 0.12f * offset;
 			float targetY = i * ROW_STEP;
-			e.yAnim = Float.isNaN(e.yAnim) ? targetY : AnimUtil.damp(e.yAnim, targetY, 15f, dt);
+			e.yAnim = Float.isNaN(e.yAnim) ? targetY : AnimUtil.damp(e.yAnim, targetY, 18f, dt);
+			// Reserve the previous card's space even when several toggles arrive in one frame.
+			float rowY = Math.max(nextRowY, e.yAnim - ROW_STEP * offset);
+			nextRowY = rowY + ROW_STEP;
 			Color4 accent = switch (e.type) {
 				case ENABLED -> Color4.ofArgb(0xFF4ADE80);
 				case DISABLED -> Color4.ofArgb(0xFFF87171);
 				case INFO -> theme.primary();
 			};
-			drawBar(graphics, tm, bg, accent, e.title, e.message,
-				x, y + e.yAnim - (1f - alpha) * 4f, width, alpha, remain, highlight);
+			float cx = x + width * 0.5f;
+			float cy = y + rowY + BAR_HEIGHT * 0.5f;
+			var pose = graphics.pose();
+			pose.pushMatrix();
+			try {
+				pose.translate(cx, cy);
+				pose.scale(scale, scale);
+				drawBar(graphics, tm, bg, accent, e.title, e.message,
+					-width * 0.5f, -BAR_HEIGHT * 0.5f, width, alpha, remain, highlight);
+			} finally {
+				pose.popMatrix();
+			}
 		}
 	}
 
 	private void drawBar(GuiGraphicsExtractor graphics, ThemeManager tm, Color4 bg, Color4 accent, String title, String message,
 		float x, float y, float width, float alpha, float remaining, float highlight) {
-		float radius = 7f;
+		float radius = BAR_HEIGHT * 0.5f;
 		float sidePadding = 7f;
 		Color4 surface = Color4.lerp(bg, Color4.WHITE.withAlpha(bg.a()), highlight * 0.05f);
 		if (tm.backgroundBlur) {
@@ -177,8 +200,18 @@ public final class NotificationManager {
 
 		float textY = y + BAR_HEIGHT * 0.5f;
 		float titleSize = 7.5f;
+		if (message == null) {
+			String sample = MsdfFonts.SEMIBOLD.truncate(title, titleSize, width - 2f * sidePadding);
+			MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, sample, x + width * 0.5f, textY,
+				titleSize, Color4.WHITE.mulAlpha(alpha).toArgb());
+			return;
+		}
+
 		float messageSize = 7f;
-		float textWidth = width - 2f * sidePadding - 5f;
+		float ringRadius = 4f;
+		float ringX = x + width - 5f - ringRadius;
+		float textRight = ringX - ringRadius - 5f;
+		float textWidth = textRight - (x + sidePadding) - 5f;
 		float messageWidth = MsdfFonts.MEDIUM.width(message, messageSize);
 		String label = MsdfFonts.SEMIBOLD.truncate(title, titleSize, Math.max(textWidth * 0.5f, textWidth - messageWidth));
 		float titleW = MsdfFonts.SEMIBOLD.width(label, titleSize);
@@ -186,13 +219,15 @@ public final class NotificationManager {
 		float detailW = MsdfFonts.MEDIUM.width(detail, messageSize);
 		MsdfFonts.SEMIBOLD.draw(graphics, label, x + sidePadding, textY - MsdfFonts.SEMIBOLD.capHeight(titleSize) * 0.5f,
 			titleSize, Color4.WHITE.mulAlpha(alpha).toArgb());
-		MsdfFonts.MEDIUM.draw(graphics, detail, x + width - detailW - sidePadding,
+		MsdfFonts.MEDIUM.draw(graphics, detail, textRight - detailW,
 			textY - MsdfFonts.MEDIUM.capHeight(messageSize) * 0.5f, messageSize, Color4.ofArgb(0xFFCCD5E2).mulAlpha(alpha).toArgb());
 
-		float progressWidth = (width - 2f * sidePadding) * remaining;
-		if (progressWidth > 1f) {
-			Render2D.rect(x + sidePadding, y + BAR_HEIGHT - 2f, progressWidth, 1f)
-				.radius(0.5f).color(accent.withAlpha(0.8f)).alpha(alpha).draw(graphics);
+		Render2D.ring(ringX, textY, ringRadius, 1.25f).color(accent).alpha(0.2f * alpha).draw(graphics);
+		if (remaining > 0f) {
+			float sweep = 360f * remaining;
+			// Fade the rounded cap as the arc shrinks to a dot.
+			Render2D.arc(ringX, textY, ringRadius, 270f - sweep, sweep, 1.25f)
+				.color(accent).alpha(alpha * Math.min(1f, sweep / 15f)).draw(graphics);
 		}
 	}
 }
