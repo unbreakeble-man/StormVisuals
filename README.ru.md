@@ -39,7 +39,7 @@
 .\gradlew.bat build
 ```
 
-Готовый мод появится в `build/libs/stormvisuals-1.1.0.jar`. Файл с окончанием `-sources` содержит исходники для разработки.
+Готовый мод появится в `build/libs/stormvisuals-1.2.0.jar`. Файл с окончанием `-sources` содержит исходники для разработки.
 
 </details>
 

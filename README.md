@@ -39,7 +39,7 @@ Use JDK 25 and run the Gradle wrapper from the repository root.
 .\gradlew.bat build
 ```
 
-The installable file is `build/libs/stormvisuals-1.1.0.jar`. The JAR ending in `-sources` is for development.
+The installable file is `build/libs/stormvisuals-1.2.0.jar`. The JAR ending in `-sources` is for development.
 
 </details>
 
