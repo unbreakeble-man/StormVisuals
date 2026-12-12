@@ -143,6 +143,7 @@ public final class StormClickGuiScreen extends Screen {
 
 	@Override
 	public void onClose() {
+		CustomAccent.expanded = false;
 		this.bindingModule = null;
 		this.searchFocused = false;
 		this.activeSliderId = null;
@@ -182,8 +183,9 @@ public final class StormClickGuiScreen extends Screen {
 		this.sliderZones.clear();
 		this.picker2DZones.clear();
 
+		boolean useScaleAnim = "Scale".equalsIgnoreCase(tm.openAnimMode);
 		if (this.closing) {
-			this.openProgress = Math.max(0f, this.openProgress - dt * 6.8f);
+			this.openProgress = Math.max(0f, this.openProgress - dt / 0.17f);
 			if (this.openProgress <= 0.01f) {
 				if (this.minecraft != null) {
 					this.minecraft.gui.setScreen(this.parent);
@@ -191,9 +193,10 @@ public final class StormClickGuiScreen extends Screen {
 				return;
 			}
 		} else {
-			this.openProgress = Math.min(1f, this.openProgress + dt * 4.8f);
+			this.openProgress = Math.min(1f, this.openProgress + dt / (useScaleAnim ? 0.34f : 0.24f));
 		}
-		float easedOpen = AnimUtil.easeOutQuint(this.openProgress);
+		float p = this.openProgress;
+		float easedOpen = useScaleAnim ? p * (2f - p) : p * p * (3f - 2f * p);
 		this.tabFade = AnimUtil.damp(this.tabFade, 1f, 12f, dt);
 		this.scrollCurrent = AnimUtil.damp(this.scrollCurrent, this.scrollTarget, 14f, dt);
 
@@ -212,23 +215,29 @@ public final class StormClickGuiScreen extends Screen {
 			this.uiScaleDisplay = AnimUtil.damp(this.uiScaleDisplay, tm.uiScale, 19f, rawDt);
 		}
 		float scaleFactor = Math.clamp(this.uiScaleDisplay, 0.75f, 1.15f);
-		float baseWidth = Math.clamp(this.width * 0.55f, 330f, 445f);
-		this.winW = Math.min(this.width - 16f, Math.max(330f, baseWidth * scaleFactor));
-		this.winH = Math.min(this.height - 16f, Math.max(220f, this.winW / 1.48f));
+		float baseWidth = Math.clamp(this.width * 0.51f, 330f, 390f);
+		// Keep the low end of the scale slider usable without collapsing the two-column grid.
+		float scaledWidth = scaleFactor < 1f
+			? baseWidth - (1f - scaleFactor) * Math.min(baseWidth, (baseWidth - 310f) * 4f)
+			: baseWidth * scaleFactor;
+		this.winW = Math.min(this.width - 16f, scaledWidth);
+		this.winH = Math.min(this.height - 16f, Math.max(216f, this.winW / 1.63f));
 
 		float baseCenterX = (this.width - this.winW) * 0.5f;
 		float baseCenterY = (this.height - this.winH) * 0.5f;
 		this.winX = Math.clamp(baseCenterX + this.dragOffsetX, 8f, Math.max(8f, this.width - this.winW - 8f));
 		this.winY = Math.clamp(baseCenterY + this.dragOffsetY, 8f, Math.max(8f, this.height - this.winH - 8f));
 
-		boolean useScaleAnim = "Scale".equalsIgnoreCase(tm.openAnimMode);
-		boolean animatingOpen = easedOpen < 0.998f;
-		if (animatingOpen && useScaleAnim) {
-			float s = 0.95f + 0.05f * easedOpen;
+		boolean animatingOpen = p < 1f;
+		if (animatingOpen) {
+			float t = 1f - p;
+			float zoom = this.closing ? t * t : t * t * (2.45f * t - 1.45f);
+			float s = useScaleAnim ? 1f - 0.16f * zoom : 1f;
+			float rise = useScaleAnim ? 0f : 13f * t * t * t;
 			float cx = this.winX + this.winW * 0.5f;
 			float cy = this.winY + this.winH * 0.5f;
 			graphics.pose().pushMatrix();
-			graphics.pose().translate(cx, cy);
+			graphics.pose().translate(cx, cy + rise);
 			graphics.pose().scale(s, s);
 			graphics.pose().translate(-cx, -cy);
 		}
@@ -287,15 +296,12 @@ public final class StormClickGuiScreen extends Screen {
 			this.contentW = rightW - padL - padR;
 			this.contentH = this.winH - headerH - 9f;
 
-			boolean scissorActive = !(animatingOpen && useScaleAnim);
-			if (scissorActive) {
-				graphics.enableScissor(
-					(int) Math.floor(this.contentX - 1f),
-					(int) Math.floor(this.contentY),
-					(int) Math.ceil(this.contentX + this.contentW + 1f),
-					(int) Math.ceil(this.contentY + this.contentH)
-				);
-			}
+			graphics.enableScissor(
+				(int) Math.floor(this.contentX - 1f),
+				(int) Math.floor(this.contentY),
+				(int) Math.ceil(this.contentX + this.contentW + 1f),
+				(int) Math.ceil(this.contentY + this.contentH)
+			);
 			try {
 				boolean searching = false;
 				if (persistentTab == NavTab.SETTINGS && !searching) {
@@ -310,9 +316,7 @@ public final class StormClickGuiScreen extends Screen {
 					renderModulesGrid(graphics, theme, tm, d, dt, this.contentX, this.contentY, this.contentW, this.contentH, cardFillAlpha, easedOpen, mouseX, mouseY, searching);
 				}
 			} finally {
-				if (scissorActive) {
-					graphics.disableScissor();
-				}
+				graphics.disableScissor();
 			}
 
 			// Figma Scroll Fade Top (6px) & Bottom (9px)
@@ -383,7 +387,7 @@ public final class StormClickGuiScreen extends Screen {
 				}))
 			);
 		} finally {
-			if (animatingOpen && useScaleAnim) {
+			if (animatingOpen) {
 				graphics.pose().popMatrix();
 			}
 		}
@@ -412,7 +416,7 @@ public final class StormClickGuiScreen extends Screen {
 		// Nav categories: Render, HUD, World, Utils
 		float curY = y + 34f;
 		float rowH = 16.5f;
-		float rowGap = 3.0f;
+		float rowGap = Math.clamp((h - 195f) / 7f, 0f, 3f);
 
 		for (NavTab tab : new NavTab[] { NavTab.RENDER, NavTab.HUD, NavTab.WORLD, NavTab.UTILS }) {
 			drawSidebarItem(graphics, tab, x, curY, w, rowH, theme, alpha, dt, mouseX, mouseY);
@@ -637,6 +641,13 @@ public final class StormClickGuiScreen extends Screen {
 		AppearancePanel panel = AppearancePanel.get(this);
 		float totalH = panel.render(graphics, theme, tm, x, y - this.scrollCurrent, w, h,
 			cardFillAlpha, isInsideContent(mouseX, mouseY), this.activeSliderId);
+		if (CustomAccent.expanded) {
+			float padX = x + 9f, padY = y - this.scrollCurrent + CustomAccent.ROW;
+			float padW = w - 64f;
+			CustomAccent.draw(graphics, padX, padY, padW, alpha * this.tabFade);
+			this.picker2DZones.add(new Picker2DZone("th_color", padX, padY, padW, CustomAccent.PAD_HEIGHT, true, CustomAccent::setPad));
+			this.sliderZones.add(new SliderZone("th_hue", padX, padY + CustomAccent.PAD_HEIGHT + 3f, padW, 10f, 0f, 1f, true, CustomAccent::setHue));
+		}
 		for (var b : panel.buttons) {
 			this.clickZones.add(new ClickZone(b.x(), b.y(), b.w(), b.h(), true, b.click()));
 		}
@@ -1195,11 +1206,12 @@ public final class StormClickGuiScreen extends Screen {
 					Render2D.rect(x, barY, segW + 1f, barH).radii(1.9f, 0f, 0f, 1.9f).gradientHorizontal(0xFFFF2244, 0xFF22EE66).alpha(ca).draw(graphics);
 					Render2D.rect(x + segW, barY, segW + 1f, barH).gradientHorizontal(0xFF22EE66, 0xFF3366FF).alpha(ca).draw(graphics);
 					Render2D.rect(x + segW * 2f, barY, segW, barH).radii(0f, 1.9f, 1.9f, 0f).gradientHorizontal(0xFF3366FF, 0xFFFF2244).alpha(ca).draw(graphics);
-					Render2D.circle(x + w * cs.displayHue, barY + barH * 0.5f, 2.8f).color(0xFFFFFFFF).alpha(ca).draw(graphics);
+					Render2D.rect(x + w * cs.displayHue - 0.8f, barY - 1f, 1.6f, barH + 2f).radius(0.8f).color(0xFFFFFFFF).alpha(ca).draw(graphics);
 
 					float aBarY = barY + 9.0f;
 					Render2D.rect(x, aBarY, w, 3.2f).radius(1.6f).gradientHorizontal(col.withAlpha(0.15f), col.withAlpha(1f)).alpha(ca).draw(graphics);
-					Render2D.circle(x + w * cs.displayAlpha, aBarY + 1.6f, 2.5f).color(0xFFFFFFFF).alpha(ca).draw(graphics);
+					Render2D.rect(x + w * Math.clamp((cs.displayAlpha - 0.1f) / 0.9f, 0f, 1f) - 0.8f,
+						aBarY - 1f, 1.6f, 5.2f).radius(0.8f).color(0xFFFFFFFF).alpha(ca).draw(graphics);
 
 					if (interactive && cs.expandAnim > 0.5f) {
 						this.picker2DZones.add(new Picker2DZone(mod.getName() + ":" + cs.getName() + ":sb", x, padY, w, padH, true, (sx, sy) -> {
@@ -1300,7 +1312,7 @@ public final class StormClickGuiScreen extends Screen {
 		MsdfFonts.MEDIUM.drawRight(graphics, valueText, x + w, y + 0.5f, 6.2f, Color4.ofArgb(COL_TEXT_STRONG).mulAlpha(alpha).toArgb());
 
 		float trackY = y + 10.5f;
-		float trackH = 2.5f;
+		float trackH = dragging ? 2.8f : 2.2f;
 		float t = Math.clamp((displayVal - min) / Math.max(max - min, 0.0001f), 0f, 1f);
 
 		Render2D.rect(x, trackY, w, trackH).radius(trackH * 0.5f).color(theme.trackSurface().withAlpha(0.85f)).alpha(alpha).draw(graphics);
@@ -1311,11 +1323,6 @@ public final class StormClickGuiScreen extends Screen {
 				.alpha(alpha)
 				.draw(graphics);
 		}
-		float thumbR = dragging ? 3.7f : 3.0f;
-		Render2D.circle(x + w * t, trackY + trackH * 0.5f, thumbR)
-			.color(theme.primary())
-			.alpha(alpha)
-			.draw(graphics);
 
 		if (onChange != null) {
 			this.sliderZones.add(new SliderZone(id, x, trackY - 4.5f, w, trackH + 9f, min, max, true, onChange));

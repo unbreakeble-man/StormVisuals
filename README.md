@@ -17,7 +17,7 @@
 | **HUD** | Drag coordinates, movement speed, cooldowns, potion effects and music controls into place while chat is open. |
 | **Crosshair** | Start with a preset or draw pixel by pixel. Adjust the outline, size and dynamic spread. |
 | **World** | Combine custom weather and sky effects with ground reflections, ripples and footprints. |
-| **Interface** | Pick one of 12 accent colors, choose glass or matte panels and adjust the scale and animation speed. |
+| **Interface** | Pick one of 12 colors or click **+** in the palette to create your own. Adjust the panel style, scale and menu opening animation. |
 | **Motion** | Tune motion blur and set the main menu frame cap independently of gameplay, from 60 to 240 FPS. |
 
 ## Get started

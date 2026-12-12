@@ -125,8 +125,8 @@ public record GuiTheme(
 	public static List<GuiTheme> presets() {
 		List<GuiTheme> cached = livePresets;
 		int expectedAmethystWin = tintedSurface(0xFF090A0B, Color4.ofArgb(0xFF9364FF));
-		if (cached == null || cached.size() != 12
-			|| cached.get(1).windowTop() != expectedAmethystWin || cached.getLast().accent1() != 0xFF20C4CF) {
+		if (cached == null || cached.size() != CustomAccent.INDEX + 1
+			|| cached.get(1).windowTop() != expectedAmethystWin || cached.getLast().accent1() != CustomAccent.rgb()) {
 			cached = buildPresets();
 			livePresets = cached;
 		}
@@ -146,7 +146,8 @@ public record GuiTheme(
 			swatch("09-rose",   "Rose",     0xFFF34F92),
 			swatch("10-red",    "Ruby",     0xFFF64C49),
 			swatch("11-green",  "Emerald",  0xFF45C96B),
-			swatch("12-cyan",   "Teal",     0xFF20C4CF)
+			swatch("12-cyan",   "Teal",     0xFF20C4CF),
+			swatch("custom",    "Custom",   CustomAccent.rgb())
 		);
 	}
 }

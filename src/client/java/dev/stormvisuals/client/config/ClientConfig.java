@@ -5,6 +5,7 @@ import com.google.gson.GsonBuilder;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import dev.stormvisuals.client.StormVisualsClient;
+import dev.stormvisuals.client.gui.CustomAccent;
 import dev.stormvisuals.client.gui.ThemeManager;
 import dev.stormvisuals.client.gui.menu.MenuFrameRate;
 import dev.stormvisuals.client.hud.HudDragManager;
@@ -83,6 +84,10 @@ public final class ClientConfig {
 				var fps = root.getAsJsonObject("ui").get("menuFps");
 				MenuFrameRate.restore(fps != null && fps.isJsonPrimitive() && fps.getAsJsonPrimitive().isNumber()
 					? fps.getAsInt() : 60);
+				var color = root.getAsJsonObject("ui").get("customAccent");
+				if (color != null && color.isJsonPrimitive() && color.getAsJsonPrimitive().isNumber()) {
+					CustomAccent.restore(color.getAsInt());
+				}
 				tm.setActiveIndexSilent(data.ui.themeIndex);
 				tm.uiCornerRadius = Math.clamp(data.ui.cornerRadius, 6f, 18f);
 				tm.glowStrength = Math.clamp(data.ui.glowStrength, 0f, 1f);
@@ -244,6 +249,7 @@ public final class ClientConfig {
 			Files.createDirectories(p.getParent());
 			JsonObject root = GSON.toJsonTree(data).getAsJsonObject();
 			root.getAsJsonObject("ui").addProperty("menuFps", MenuFrameRate.get());
+			root.getAsJsonObject("ui").addProperty("customAccent", CustomAccent.rgb());
 			Files.writeString(p, GSON.toJson(root), StandardCharsets.UTF_8);
 			dirty = false;
 		} catch (Exception e) {

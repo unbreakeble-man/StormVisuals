@@ -11,7 +11,9 @@ import dev.stormvisuals.client.module.ModuleManager;
 import dev.stormvisuals.client.render.Color4;
 import dev.stormvisuals.client.render.Render2D;
 import dev.stormvisuals.client.render.font.MsdfFonts;
+import dev.stormvisuals.client.render.icon.Icons;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.resources.Identifier;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -130,22 +132,25 @@ public final class NotificationManager {
 		this.entries.removeIf(e -> {
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
 			boolean expired = elapsed >= e.durationSec;
-			e.anim = Math.clamp(e.anim + (expired ? -dt / 0.19f : dt / 0.36f), 0f, 1f);
+			boolean demo = e.key.startsWith("preview:");
+			float enter = demo ? 0.17f : 0.36f;
+			float exit = demo ? 0.14f : 0.19f;
+			e.anim = Math.clamp(e.anim + (expired ? -dt / exit : dt / enter), 0f, 1f);
 			return expired && e.anim == 0f;
 		});
 
-		float width = Math.min(BAR_WIDTH, guiW - 16f);
-		if (width < 64f) return;
 		boolean showDemo = enabled && chatOpen;
 		if (showDemo && entries.isEmpty()) {
 			float duration = mm.notificationsDuration != null ? mm.notificationsDuration.get() : 2.5f;
 			// Rotate only after the previous card has fully faded out.
 			Entry sample = switch (previous == null ? "" : previous.key) {
 				case "preview:on" -> new Entry("preview:off", StormLang.moduleName("TargetESP"), null, Type.DISABLED, duration);
-				case "preview:off" -> new Entry("preview:helmet", StormLang.tr("Шлем", "Helmet", "Hełm"),
-					StormLang.tr("Скоро сломается", "Nearly broken", "Zaraz pęknie"), Type.INFO, duration);
-				case "preview:helmet" -> new Entry("preview:effect", StormLang.tr("Скорость", "Speed", "Szybkość"),
-					StormLang.tr("Осталось 5 с", "5s left", "Zostało 5 s"), Type.INFO, duration);
+				case "preview:off" -> new Entry("preview:helmet", StormLang.tr(
+					"У незеритового шлема осталось менее 10%", "Netherite helmet durability is below 10%",
+					"Hełm z netherytu ma mniej niż 10% trwałości"), null, Type.INFO, duration);
+				case "preview:helmet" -> new Entry("preview:effect", StormLang.tr(
+					"Эффект \"Скорость\" скоро закончится", "The Speed effect will expire soon",
+					"Efekt szybkości wkrótce wygaśnie"), null, Type.INFO, duration);
 				default -> new Entry("preview:on", StormLang.moduleName("TargetESP"), null, Type.ENABLED, duration);
 			};
 			sample.createdNanos = now;
@@ -156,55 +161,67 @@ public final class NotificationManager {
 		if (preview && !showDemo && chatPreviewAlpha <= 0.015f) entries.clear();
 		int count = entries.size();
 		HudAnimManager.setWidgetAlpha(HudWidgetId.NOTIFICATIONS.name(), count == 0 ? 0f : preview ? chatPreviewAlpha : 1f);
+		if (!preview || count == 0) NotificationLayout.reset();
 		if (count == 0) return;
 
+		// The saved drag position always refers to the same anchor, regardless of row lengths.
+		float anchorWidth = Math.min(BAR_WIDTH, guiW - 16f);
+		if (anchorWidth < 64f) return;
 		float height = BAR_HEIGHT + Math.max(0, count - 1) * ROW_STEP;
 		WidgetState widget = drag.updateWidget(HudWidgetId.NOTIFICATIONS,
-			(guiW - width) * 0.5f, (guiH - BAR_HEIGHT) * 0.5f, width, height, guiW, guiH, dt);
-		float x = widget.renderX;
+			(guiW - anchorWidth) * 0.5f, (guiH - BAR_HEIGHT) * 0.5f, anchorWidth, height, guiW, guiH, dt);
+		float centerX = widget.renderX + anchorWidth * 0.5f;
+		float maxWidth = Math.max(anchorWidth, Math.min(188f, 2f * (Math.min(centerX, guiW - centerX) - 2f)));
 		float y = widget.renderY;
 		float highlight = Math.max(widget.hoverAnim * 0.55f, widget.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
 
+		Color4 surface = Color4.lerp(bg, Color4.WHITE.withAlpha(bg.a()), highlight * 0.05f);
 		float nextRowY = -Math.min(y, ROW_STEP);
 		for (int i = 0; i < count; i++) {
 			Entry e = this.entries.get(count - 1 - i);
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
 			boolean exiting = elapsed >= e.durationSec;
 			float remain = exiting ? 0f : 1f - elapsed / e.durationSec;
-			// Use the same opacity curve in both directions if a toggle interrupts dismissal.
-			float alpha = e.anim * (2f - e.anim);
-			if (preview) alpha *= chatPreviewAlpha;
-			// Ease out past the resting position, then settle. Exit without a second bounce.
+			float alpha = preview ? chatPreviewAlpha * e.anim * e.anim * (3f - 2f * e.anim) : e.anim * (2f - e.anim);
 			float t = 1f - e.anim;
-			float offset = exiting ? t * t * 0.4f : t * t * (2.35f * t - 1.35f);
+			float offset = preview ? 0f : exiting ? t * t * 0.4f : t * t * (2.35f * t - 1.35f);
 			float scale = 1f - 0.12f * offset;
 			float targetY = i * ROW_STEP;
 			e.yAnim = Float.isNaN(e.yAnim) ? targetY : AnimUtil.damp(e.yAnim, targetY, 18f, dt);
-			// Reserve the previous card's space even when several toggles arrive in one frame.
 			float rowY = Math.max(nextRowY, e.yAnim - ROW_STEP * offset);
 			nextRowY = rowY + ROW_STEP;
-			Color4 accent = switch (e.type) {
-				case ENABLED -> Color4.ofArgb(0xFF4ADE80);
-				case DISABLED -> Color4.ofArgb(0xFFF87171);
-				case INFO -> e.key.equals("preview:helmet") ? Color4.ofArgb(0xFFFBBF24) : theme.primary();
-			};
-			float cx = x + width * 0.5f;
 			float cy = y + rowY + BAR_HEIGHT * 0.5f;
+			boolean helmet = e.key.equals("preview:helmet");
+			boolean effect = e.key.equals("preview:effect");
+			float width = NotificationLayout.width(e.title, e.message, anchorWidth, maxWidth, preview, dt);
+			Color4 accent = switch (e.type) {
+				case ENABLED -> Color4.ofArgb(0xFF00F58B);
+				case DISABLED -> Color4.ofArgb(0xFFFF384F);
+				case INFO -> helmet ? Color4.ofArgb(0xFFFFAC00) : effect ? Color4.ofArgb(0xFF00D9FF) : theme.primary();
+			};
 			var pose = graphics.pose();
 			pose.pushMatrix();
 			try {
-				pose.translate(cx, cy);
+				pose.translate(centerX, cy);
 				pose.scale(scale, scale);
+				float left = -width * 0.5f;
 				boolean toggle = e.type != Type.INFO;
-				drawBar(graphics, tm, bg, accent, e.title, toggle ? null : e.message,
-					-width * 0.5f, -BAR_HEIGHT * 0.5f, width, alpha, remain, highlight);
+				drawBar(graphics, tm, surface, accent, e.title, toggle ? null : e.message,
+					left, -BAR_HEIGHT * 0.5f, width, alpha, remain, preview ? chatPreviewAlpha : alpha);
 				if (toggle) {
-					float switchX = -width * 0.5f + 5f;
-					float progress = exiting ? 1f : AnimUtil.easeOutCubic(e.anim);
+					float progress = preview || exiting ? 1f : AnimUtil.easeOutCubic(e.anim);
 					float knob = e.type == Type.ENABLED ? progress : 1f - progress;
-					Render2D.rect(switchX, -4f, 14f, 8f).radius(4f).color(accent).alpha(0.85f * alpha).draw(graphics);
-					Render2D.circle(switchX + 4f + 6f * knob, 0f, 3f).color(Color4.WHITE).alpha(alpha).draw(graphics);
+					Render2D.rect(left + 5f, -4f, 14f, 8f).radius(4f).color(accent).alpha(alpha).draw(graphics);
+					Render2D.circle(left + 9f + 6f * knob, 0f, 3f).color(Color4.WHITE).alpha(alpha).draw(graphics);
+				} else if (helmet || effect) {
+					Identifier sprite = Identifier.withDefaultNamespace(helmet
+						? "textures/item/netherite_helmet.png" : "textures/mob_effect/speed.png");
+					Render2D.roundedTexture(graphics, sprite, left + 6f, -5.5f, 11f, 11f, 0f, 0f, 0f, 1f, 1f, alpha);
+				} else {
+					var icon = e.key.equals("info:HUD") ? Icons.HUD
+						: e.title.equals(StormLang.t("gui.cfg_notif_title")) ? Icons.CONFIGS : Icons.WORLD;
+					icon.drawCentered(graphics, left + 11f, 0f, 10f, accent.mulAlpha(alpha));
 				}
 			} finally {
 				pose.popMatrix();
@@ -213,24 +230,22 @@ public final class NotificationManager {
 	}
 
 	private void drawBar(GuiGraphicsExtractor graphics, ThemeManager tm, Color4 bg, Color4 accent, String title, String message,
-		float x, float y, float width, float alpha, float remaining, float highlight) {
+		float x, float y, float width, float alpha, float remaining, float surfaceAlpha) {
 		float radius = BAR_HEIGHT * 0.5f;
-		float sidePadding = 7f;
-		Color4 surface = Color4.lerp(bg, Color4.WHITE.withAlpha(bg.a()), highlight * 0.05f);
 		if (tm.backgroundBlur) {
-			Render2D.blurRect(graphics, x, y, width, BAR_HEIGHT, radius, surface, alpha);
+			Render2D.blurRect(graphics, x, y, width, BAR_HEIGHT, radius, bg, surfaceAlpha);
 		} else {
-			Render2D.rect(x, y, width, BAR_HEIGHT).radius(radius).color(surface).alpha(alpha).draw(graphics);
+			Render2D.rect(x, y, width, BAR_HEIGHT).radius(radius).color(bg).alpha(surfaceAlpha).draw(graphics);
 		}
 
 		float textY = y + BAR_HEIGHT * 0.5f;
-		float titleSize = 7.5f;
-		float messageSize = 7f;
+		float messageSize = 6.6f;
 		float ringRadius = 4f;
 		float ringX = x + width - 5f - ringRadius;
 		float textRight = ringX - ringRadius - 5f;
-		float textLeft = x + (message == null ? 24f : sidePadding);
+		float textLeft = x + 24f;
 		float textWidth = textRight - textLeft;
+		float titleSize = Math.clamp(7.5f * textWidth / Math.max(1f, MsdfFonts.SEMIBOLD.width(title, 7.5f)), 5.8f, 7.5f);
 		float messageWidth = message == null ? 0f : MsdfFonts.MEDIUM.width(message, messageSize) + 5f;
 		String label = MsdfFonts.SEMIBOLD.truncate(title, titleSize, Math.max(textWidth * 0.5f, textWidth - messageWidth));
 		MsdfFonts.SEMIBOLD.draw(graphics, label, textLeft, textY - MsdfFonts.SEMIBOLD.capHeight(titleSize) * 0.5f,

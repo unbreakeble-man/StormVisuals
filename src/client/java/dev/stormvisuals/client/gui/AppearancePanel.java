@@ -57,8 +57,8 @@ final class AppearancePanel {
 		buttons.clear();
 		MsdfFonts.SEMIBOLD.draw(g, tr("Настройки", "Settings", "Ustawienia"), x,
 			y - MsdfFonts.SEMIBOLD.capHeight(11f) * 0.5f, 11f, TEXT.mulAlpha(a).toArgb());
-		float w = Math.min(132f, width * 0.56f);
-		segments(g, 0, x + width - w, y - 8.5f, w, 17f, new String[]{"Русский", "English", "Polski"},
+		float w = Math.min(118f, width * 0.56f);
+		segments(g, 0, x + width - w, y - 7.5f, w, 15f, new String[]{"Русский", "English", "Polski"},
 			StormLang.get().ordinal(), index -> StormLang.set(StormLanguage.values()[index]));
 	}
 
@@ -67,18 +67,17 @@ final class AppearancePanel {
 		buttons.clear();
 		sliders.clear();
 		if (!inContent) mx = my = -1;
-		float compact = Math.clamp((220f - h) / 40f, 0f, 1f);
-		float paletteH = Math.clamp(h * 0.26f, 44f, 63f);
+		float paletteH = CustomAccent.ROW + (CustomAccent.expanded ? CustomAccent.PAD_HEIGHT + 17f : 0f);
 		themePicker(g, tm, x, y, w, paletteH);
-		float gap = 8f - 2f * compact;
+		float gap = 6f;
 		float col = (w - gap) * 0.5f;
 		float top = y + paletteH + gap;
-		float bottom = 7f - 2f * compact;
-		float cardH = Math.clamp(h - paletteH - gap - bottom, 111f, 165f);
-		float pad = col < 127f ? 8f : 11f;
+		float bottom = 5f;
+		float cardH = Math.clamp(h - paletteH - gap - bottom, 105f, 122f);
+		float pad = col < 127f ? 7f : 9f;
 		float inner = col - 2f * pad;
 		float left = x + pad, right = left + col + gap;
-		float heading = 28f - compact * 5f;
+		float heading = 21f;
 		float row = (cardH - heading) / 4f;
 		card(g, theme, x, top, col, cardH, fill, pad, Icons.SETTINGS, tr("Интерфейс", "Interface", "Interfejs"));
 		card(g, theme, x + col + gap, top, col, cardH, fill, pad, Icons.FPS, tr("Плавность", "Motion", "Płynność"));
@@ -121,7 +120,7 @@ final class AppearancePanel {
 		float fpsY = first + row * 2f + 2f;
 		Render2D.rect(right, fpsY - 4f, inner, 0.55f).color(0x15FFFFFF).alpha(alpha).draw(g);
 		label(g, tr("FPS в главном меню", "Main menu FPS", "FPS w menu"), right, fpsY + 6f);
-		segments(g, 4, right, first + row * 3f - 2f, inner, 18f, RATES, MenuFrameRate.PRESETS.indexOf(MenuFrameRate.get()),
+		segments(g, 4, right, first + row * 3f - 2f, inner, 15f, RATES, MenuFrameRate.PRESETS.indexOf(MenuFrameRate.get()),
 			i -> MenuFrameRate.select(MenuFrameRate.PRESETS.get(i)));
 		return paletteH + gap + cardH + bottom;
 	}
@@ -134,52 +133,47 @@ final class AppearancePanel {
 
 	private void themePicker(GuiGraphicsExtractor g, ThemeManager tm, float x, float y, float w, float h) {
 		List<GuiTheme> colors = GuiTheme.presets();
-		float pad = w < 260f ? 8f : 11f;
-		float step = (w - pad * 2f) / colors.size();
-		float cy = y + h * 0.67f;
-		float size = Math.min(step - 4f, h * 0.34f);
-		int preview = tm.getActiveIndex();
-		Render2D.rect(x, y, w, h).radius(9f).color(tm.active().cardSurface(0.92f))
+		float step = Math.min(16f, (w - 55f) / colors.size());
+		float start = x + w - 8f - colors.size() * step;
+		float cy = y + CustomAccent.ROW * 0.5f;
+		float r = Math.min(4.6f, step * 0.31f);
+		Render2D.rect(x, y, w, h).radius(7f).color(tm.active().cardSurface(0.92f))
 			.border(0.65f, 0x14FFFFFF).borderAlign(BorderAlign.INNER).alpha(alpha).draw(g);
-
+		MsdfFonts.SEMIBOLD.draw(g, tr("Тема", "Theme", "Motyw"), x + 9f,
+			cy - MsdfFonts.SEMIBOLD.capHeight(7.4f) * 0.5f, 7.4f, TEXT.mulAlpha(alpha).toArgb());
 		for (int i = 0; i < colors.size(); i++) {
-			float left = x + pad + i * step;
+			float left = start + i * step;
 			float cx = left + step * 0.5f;
-			boolean pointed = inside(left, cy - step * 0.5f, step, step);
-			if (pointed) preview = i;
-			hover[i] = AnimUtil.damp(hover[i], pointed ? 1f : 0f, 22f, dt);
-			float side = size + hover[i];
-			float radius = side * 0.31f;
+			boolean pointed = inside(left, cy - 8f, step, 16f);
+			boolean custom = i == CustomAccent.INDEX;
+			float over = pointed ? 1f : 0f;
+			if (!custom) {
+				hover[i] = AnimUtil.damp(hover[i], over, 22f, dt);
+				over = hover[i];
+			}
 			Color4 color = colors.get(i).primary();
 			if (tm.getActiveIndex() == i) {
-				float outer = size + 3.6f;
-				Render2D.rect(cx - outer / 2f, cy - outer / 2f, outer, outer).radius(radius + 1.8f)
-					.color(Color4.TRANSPARENT).border(0.8f, color).borderAlign(BorderAlign.INNER).alpha(alpha).draw(g);
+				Render2D.ring(cx, cy, r + 1.9f, 1f).color(Color4.lerp(color, Color4.WHITE, 0.45f)).alpha(alpha).draw(g);
 			}
-			Render2D.rect(cx - side / 2f, cy - side / 2f, side, side).radius(radius)
-				.color(Color4.lerp(color, Color4.WHITE, 0.16f * hover[i])).alpha(alpha).draw(g);
-			if (tm.getActiveIndex() == i) {
-				Color4 tick = Color4.ofArgb(0xFF0A0E19).mulAlpha(alpha);
-				Render2D.capsule(cx - 2.6f, cy, cx - 0.7f, cy + 1.9f, 0.73f).color(tick).draw(g);
-				Render2D.capsule(cx - 0.7f, cy + 1.9f, cx + 2.8f, cy - 1.9f, 0.73f).color(tick).draw(g);
+			Render2D.circle(cx, cy, r + over * 0.5f).color(color).alpha(alpha).draw(g);
+			if (custom) {
+				Color4 ink = (color.r() * 0.3f + color.g() * 0.6f + color.b() * 0.1f > 0.56f
+					? Color4.BLACK : Color4.WHITE).mulAlpha(alpha);
+				Render2D.rect(cx - 2.3f, cy - 0.55f, 4.6f, 1.1f).radius(0.5f).color(ink).draw(g);
+				if (!CustomAccent.expanded) {
+					Render2D.rect(cx - 0.55f, cy - 2.3f, 1.1f, 4.6f).radius(0.5f).color(ink).draw(g);
+				}
 			}
 			int index = i;
-			button(left, cy - step * 0.5f, step, step, () -> tm.setActiveIndex(index));
+			button(left, cy - 8f, step, 16f, () -> CustomAccent.select(tm, index));
 		}
-		float titleY = y + h * 0.255f;
-		MsdfFonts.SEMIBOLD.draw(g, tr("Тема", "Theme", "Motyw"), x + pad + 2f,
-			titleY - MsdfFonts.SEMIBOLD.capHeight(8f) * 0.5f, 8f, TEXT.mulAlpha(alpha).toArgb());
-		GuiTheme selected = colors.get(preview);
-		MsdfFonts.MEDIUM.drawRight(g, StormLang.themeName(selected.name()), x + w - pad - 2f,
-			titleY - MsdfFonts.MEDIUM.capHeight(6.8f) * 0.5f, 6.8f,
-			Color4.lerp(selected.primary(), Color4.WHITE, 0.38f).mulAlpha(alpha).toArgb());
 	}
 
 	private void card(GuiGraphicsExtractor g, GuiTheme theme, float x, float y, float w, float h, float fill,
 					  float pad, PngIcon icon, String title) {
-		Render2D.rect(x, y, w, h).radius(9f)
+		Render2D.rect(x, y, w, h).radius(7f)
 			.color(theme.cardSurface(fill)).border(0.65f, 0x14FFFFFF).borderAlign(BorderAlign.INNER).alpha(alpha).draw(g);
-		float titleY = y + Math.min(14f, h * 0.104f);
+		float titleY = y + 10.5f;
 		icon.drawCentered(g, x + pad + 4.5f, titleY, 9.5f, Color4.lerp(accent, Color4.WHITE, 0.22f).mulAlpha(alpha));
 		MsdfFonts.SEMIBOLD.draw(g, title, x + pad + 14f, titleY - MsdfFonts.SEMIBOLD.capHeight(8f) * 0.5f,
 			8f, TEXT.mulAlpha(alpha).toArgb());
@@ -194,8 +188,8 @@ final class AppearancePanel {
 						int active, IntConsumer change) {
 		float space = MsdfFonts.MEDIUM.width(label, 6.6f) + 5f;
 		float width = Math.min(w - space, Math.min(w * 0.73f, names.length == 2 ? 84f : 102f));
-		label(g, label, x, y + 8.5f);
-		segments(g, id, x + w - width, y, width, 17f, names, active, change);
+		label(g, label, x, y + 7.5f);
+		segments(g, id, x + w - width, y, width, 15f, names, active, change);
 	}
 
 	private void segments(GuiGraphicsExtractor g, int id, float x, float y, float w, float h,
@@ -230,14 +224,13 @@ final class AppearancePanel {
 			6.4f, Color4.lerp(TEXT, accent, active ? 0.55f : 0.13f).mulAlpha(alpha).toArgb());
 		float target = Math.clamp((value - min) / (max - min), 0f, 1f);
 		display[id] = display[id] < 0f ? target : AnimUtil.damp(display[id], target, 24f, dt);
-		float track = w - 6f;
+		float track = w;
 		float filled = display[id] * track;
-		float cy = y + 14f;
-		Render2D.rect(x + 3f, cy - 1.1f, track, 2.2f).radius(1.1f).color(0x22FFFFFF).alpha(alpha).draw(g);
-		if (filled > 0.5f) Render2D.rect(x + 3f, cy - 1.1f, filled, 2.2f).radius(1.1f).color(accent).alpha(alpha).draw(g);
-		Render2D.circle(x + 3f + filled, cy, active ? 3.6f : 3.1f).color(TEXT)
-			.border(1.3f, accent).borderAlign(BorderAlign.INNER).alpha(alpha).draw(g);
-		sliders.add(new Slider(key, x + 3f, cy - 5.5f, track, min, max, change));
+		float cy = y + 13f;
+		float thickness = active ? 2.8f : 2.2f;
+		Render2D.rect(x, cy - thickness / 2f, track, thickness).radius(thickness / 2f).color(0x22FFFFFF).alpha(alpha).draw(g);
+		if (filled > 0.5f) Render2D.rect(x, cy - thickness / 2f, filled, thickness).radius(thickness / 2f).color(accent).alpha(alpha).draw(g);
+		sliders.add(new Slider(key, x, cy - 5.5f, track, min, max, change));
 	}
 
 	private boolean inside(float x, float y, float w, float h) {
