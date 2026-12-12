@@ -22,7 +22,7 @@ import java.util.List;
 public final class NotificationManager {
 	private static final NotificationManager INSTANCE = new NotificationManager();
 	private static final int MAX_VISIBLE = 6;
-	private static final float BAR_WIDTH = 140f;
+	private static final float BAR_WIDTH = 118f;
 	private static final float BAR_HEIGHT = 17f;
 	private static final float ROW_STEP = BAR_HEIGHT + 3f;
 
@@ -71,7 +71,7 @@ public final class NotificationManager {
 		push(
 			"mod:" + moduleName,
 			StormLang.moduleName(moduleName),
-			enabled ? StormLang.t("notif.enabled") : StormLang.t("notif.disabled"),
+			null,
 			enabled ? Type.ENABLED : Type.DISABLED,
 			duration
 		);
@@ -88,6 +88,10 @@ public final class NotificationManager {
 
 	public synchronized void push(String key, String title, String message, Type type, float durationSec) {
 		long now = System.nanoTime();
+		// A real event always replaces the chat demo, even during its exit animation.
+		if (!entries.isEmpty() && entries.getFirst().key.startsWith("preview:")) {
+			entries.removeFirst();
+		}
 		// Each toggle gets its own row. Only repeated informational messages refresh in place.
 		if (type == Type.INFO) {
 			for (Entry e : this.entries) {
@@ -122,6 +126,7 @@ public final class NotificationManager {
 			}
 		}
 		long now = System.nanoTime();
+		Entry previous = entries.isEmpty() ? null : entries.getFirst();
 		this.entries.removeIf(e -> {
 			float elapsed = (now - e.createdNanos) / 1_000_000_000.0f;
 			boolean expired = elapsed >= e.durationSec;
@@ -131,10 +136,27 @@ public final class NotificationManager {
 
 		float width = Math.min(BAR_WIDTH, guiW - 16f);
 		if (width < 64f) return;
-		int count = this.entries.size();
-		this.chatPreviewAlpha = count == 0 ? AnimUtil.damp(this.chatPreviewAlpha, (enabled && chatOpen) ? 1f : 0f, 18f, dt) : 0f;
-		HudAnimManager.setWidgetAlpha(HudWidgetId.NOTIFICATIONS.name(), count > 0 ? 1f : this.chatPreviewAlpha);
-		if (count == 0 && this.chatPreviewAlpha <= 0.015f) return;
+		boolean showDemo = enabled && chatOpen;
+		if (showDemo && entries.isEmpty()) {
+			float duration = mm.notificationsDuration != null ? mm.notificationsDuration.get() : 2.5f;
+			// Rotate only after the previous card has fully faded out.
+			Entry sample = switch (previous == null ? "" : previous.key) {
+				case "preview:on" -> new Entry("preview:off", StormLang.moduleName("TargetESP"), null, Type.DISABLED, duration);
+				case "preview:off" -> new Entry("preview:helmet", StormLang.tr("Шлем", "Helmet", "Hełm"),
+					StormLang.tr("Скоро сломается", "Nearly broken", "Zaraz pęknie"), Type.INFO, duration);
+				case "preview:helmet" -> new Entry("preview:effect", StormLang.tr("Скорость", "Speed", "Szybkość"),
+					StormLang.tr("Осталось 5 с", "5s left", "Zostało 5 s"), Type.INFO, duration);
+				default -> new Entry("preview:on", StormLang.moduleName("TargetESP"), null, Type.ENABLED, duration);
+			};
+			sample.createdNanos = now;
+			entries.add(sample);
+		}
+		boolean preview = !entries.isEmpty() && entries.getFirst().key.startsWith("preview:");
+		chatPreviewAlpha = preview ? AnimUtil.damp(chatPreviewAlpha, showDemo ? 1f : 0f, 18f, dt) : 0f;
+		if (preview && !showDemo && chatPreviewAlpha <= 0.015f) entries.clear();
+		int count = entries.size();
+		HudAnimManager.setWidgetAlpha(HudWidgetId.NOTIFICATIONS.name(), count == 0 ? 0f : preview ? chatPreviewAlpha : 1f);
+		if (count == 0) return;
 
 		float height = BAR_HEIGHT + Math.max(0, count - 1) * ROW_STEP;
 		WidgetState widget = drag.updateWidget(HudWidgetId.NOTIFICATIONS,
@@ -143,12 +165,6 @@ public final class NotificationManager {
 		float y = widget.renderY;
 		float highlight = Math.max(widget.hoverAnim * 0.55f, widget.dragAnim);
 		Color4 bg = DesignConfig.resolveColor(d.bodyColorOverride, theme.windowTop(), tm.backgroundBlur ? d.hudBlurAlpha : 0.94f);
-		if (count == 0) {
-			String sample = StormLang.tr("Пример уведомлений", "Sample notification", "Przykładowe powiadomienie");
-			drawBar(graphics, tm, bg, theme.primary(), sample, null,
-				x, y, width, this.chatPreviewAlpha, 0f, highlight);
-			return;
-		}
 
 		float nextRowY = -Math.min(y, ROW_STEP);
 		for (int i = 0; i < count; i++) {
@@ -158,6 +174,7 @@ public final class NotificationManager {
 			float remain = exiting ? 0f : 1f - elapsed / e.durationSec;
 			// Use the same opacity curve in both directions if a toggle interrupts dismissal.
 			float alpha = e.anim * (2f - e.anim);
+			if (preview) alpha *= chatPreviewAlpha;
 			// Ease out past the resting position, then settle. Exit without a second bounce.
 			float t = 1f - e.anim;
 			float offset = exiting ? t * t * 0.4f : t * t * (2.35f * t - 1.35f);
@@ -170,7 +187,7 @@ public final class NotificationManager {
 			Color4 accent = switch (e.type) {
 				case ENABLED -> Color4.ofArgb(0xFF4ADE80);
 				case DISABLED -> Color4.ofArgb(0xFFF87171);
-				case INFO -> theme.primary();
+				case INFO -> e.key.equals("preview:helmet") ? Color4.ofArgb(0xFFFBBF24) : theme.primary();
 			};
 			float cx = x + width * 0.5f;
 			float cy = y + rowY + BAR_HEIGHT * 0.5f;
@@ -179,8 +196,16 @@ public final class NotificationManager {
 			try {
 				pose.translate(cx, cy);
 				pose.scale(scale, scale);
-				drawBar(graphics, tm, bg, accent, e.title, e.message,
+				boolean toggle = e.type != Type.INFO;
+				drawBar(graphics, tm, bg, accent, e.title, toggle ? null : e.message,
 					-width * 0.5f, -BAR_HEIGHT * 0.5f, width, alpha, remain, highlight);
+				if (toggle) {
+					float switchX = -width * 0.5f + 5f;
+					float progress = exiting ? 1f : AnimUtil.easeOutCubic(e.anim);
+					float knob = e.type == Type.ENABLED ? progress : 1f - progress;
+					Render2D.rect(switchX, -4f, 14f, 8f).radius(4f).color(accent).alpha(0.85f * alpha).draw(graphics);
+					Render2D.circle(switchX + 4f + 6f * knob, 0f, 3f).color(Color4.WHITE).alpha(alpha).draw(graphics);
+				}
 			} finally {
 				pose.popMatrix();
 			}
@@ -200,27 +225,23 @@ public final class NotificationManager {
 
 		float textY = y + BAR_HEIGHT * 0.5f;
 		float titleSize = 7.5f;
-		if (message == null) {
-			String sample = MsdfFonts.SEMIBOLD.truncate(title, titleSize, width - 2f * sidePadding);
-			MsdfFonts.SEMIBOLD.drawCenteredXY(graphics, sample, x + width * 0.5f, textY,
-				titleSize, Color4.WHITE.mulAlpha(alpha).toArgb());
-			return;
-		}
-
 		float messageSize = 7f;
 		float ringRadius = 4f;
 		float ringX = x + width - 5f - ringRadius;
 		float textRight = ringX - ringRadius - 5f;
-		float textWidth = textRight - (x + sidePadding) - 5f;
-		float messageWidth = MsdfFonts.MEDIUM.width(message, messageSize);
+		float textLeft = x + (message == null ? 24f : sidePadding);
+		float textWidth = textRight - textLeft;
+		float messageWidth = message == null ? 0f : MsdfFonts.MEDIUM.width(message, messageSize) + 5f;
 		String label = MsdfFonts.SEMIBOLD.truncate(title, titleSize, Math.max(textWidth * 0.5f, textWidth - messageWidth));
-		float titleW = MsdfFonts.SEMIBOLD.width(label, titleSize);
-		String detail = MsdfFonts.MEDIUM.truncate(message, messageSize, textWidth - titleW);
-		float detailW = MsdfFonts.MEDIUM.width(detail, messageSize);
-		MsdfFonts.SEMIBOLD.draw(graphics, label, x + sidePadding, textY - MsdfFonts.SEMIBOLD.capHeight(titleSize) * 0.5f,
+		MsdfFonts.SEMIBOLD.draw(graphics, label, textLeft, textY - MsdfFonts.SEMIBOLD.capHeight(titleSize) * 0.5f,
 			titleSize, Color4.WHITE.mulAlpha(alpha).toArgb());
-		MsdfFonts.MEDIUM.draw(graphics, detail, textRight - detailW,
-			textY - MsdfFonts.MEDIUM.capHeight(messageSize) * 0.5f, messageSize, Color4.ofArgb(0xFFCCD5E2).mulAlpha(alpha).toArgb());
+		if (message != null) {
+			float titleW = MsdfFonts.SEMIBOLD.width(label, titleSize);
+			String detail = MsdfFonts.MEDIUM.truncate(message, messageSize, textWidth - titleW - 5f);
+			float detailW = MsdfFonts.MEDIUM.width(detail, messageSize);
+			MsdfFonts.MEDIUM.draw(graphics, detail, textRight - detailW,
+				textY - MsdfFonts.MEDIUM.capHeight(messageSize) * 0.5f, messageSize, Color4.ofArgb(0xFFCCD5E2).mulAlpha(alpha).toArgb());
+		}
 
 		Render2D.ring(ringX, textY, ringRadius, 1.25f).color(accent).alpha(0.2f * alpha).draw(graphics);
 		if (remaining > 0f) {
